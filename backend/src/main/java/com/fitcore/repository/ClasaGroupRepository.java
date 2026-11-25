@@ -1,0 +1,22 @@
+package com.fitcore.repository;
+
+import com.fitcore.model.ClasaGroup;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+public interface ClasaGroupRepository extends JpaRepository<ClasaGroup, Long> {
+
+    List<ClasaGroup> findByTrainerId(Long trainerId);
+
+    long countByTrainerId(Long trainerId);
+
+    List<ClasaGroup> findByTrainerIdAndDataOraAfter(Long trainerId, LocalDateTime dateTime);
+
+    @Query("SELECT c FROM ClasaGroup c WHERE c.trainerId = :trainerId AND DATE(c.dataOra) = :date")
+    List<ClasaGroup> findByTrainerIdAndDate(@Param("trainerId") Long trainerId, @Param("date") LocalDate date);
+}

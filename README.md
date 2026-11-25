@@ -1,0 +1,165 @@
+# FitCore development and build environment
+
+FitCore contains a React frontend in frontend/ and a Java Spring Boot backend in
+backend/. Run the commands below from the project root. The root package.json
+manages the frontend dependencies.
+
+## Supported toolchain
+
+| Tool | Project requirement | Verified local version |
+| --- | --- | --- |
+| JDK | Java 21, including javac | Microsoft OpenJDK 21.0.9+10 LTS |
+| Gradle | 8.14, automatically supplied by the backend wrapper | 8.14 |
+| Node.js | 24.21.0 or later in the 24.x line | 24.21.0 |
+| npm | 11.21.0 or later in the 11.x line | 11.21.0 |
+
+The backend retains Spring Boot 3.2.5 and the existing application dependencies.
+Its Gradle toolchain selects Java 21; production compilation uses --release 21.
+Gradle 8.14 supports Java 21 and is in Spring Boot 3.2.5's supported Gradle 8.x
+line. See the [Gradle compatibility matrix](https://docs.gradle.org/current/userguide/compatibility.html)
+and [Spring Boot 3.2.5 requirements](https://docs.spring.io/spring-boot/docs/3.2.5/reference/html/getting-started.html#getting-started.system-requirements).
+
+Set JAVA_HOME to your JDK 21 installation. The wrapper checks JAVA_HOME before
+PATH; an Oracle Java shim earlier on PATH may otherwise select a different JDK.
+Verify the selected tools in PowerShell:
+
+~~~powershell
+# Replace this example directory with your own JDK 21 installation.
+$env:JAVA_HOME = 'C:\path\to\jdk-21'
+& "$env:JAVA_HOME\bin\java.exe" -version
+& "$env:JAVA_HOME\bin\javac.exe" -version
+node --version
+npm.cmd --version
+~~~
+
+The .nvmrc file pins Node 24.21.0 for compatible version managers. package.json
+declares the supported Node/npm ranges and records npm 11.21.0 as packageManager.
+The .npmrc file enables engine-strict checks. Select compatible tools instead of
+bypassing those checks. package-lock.json fixes frontend dependency versions.
+
+If npm is outside the supported range, select Node 24.21.0 first, then install the
+reference npm version with npm install --global npm@11.21.0. This was unnecessary
+on the verified local setup.
+
+## Frontend installation, lint and build
+
+PowerShell examples use npm.cmd to avoid execution-policy restrictions on
+npm.ps1. On other shells, use npm with the same arguments.
+
+~~~powershell
+# Install the exact locked dependency versions.
+npm.cmd ci
+
+# Lint authored JavaScript/JSX without automatic fixes.
+npm.cmd run lint
+
+# Compile and bundle the frontend.
+npm.cmd run build
+
+# Optional frontend-only development server, normally localhost:5173.
+npm.cmd run dev
+
+# Optional preview of an existing production frontend build.
+npm.cmd run preview
+~~~
+
+Vite's root is frontend/, its entry is frontend/index.html, and its output is
+frontend/dist/. The existing Vite configuration is retained. ESLint excludes
+dependency directories, generated frontend/Java output, coverage, Gradle caches
+and bundled/local build tools.
+
+There is no frontend test runner or npm test script. Linting and bundling do not
+replace application behavior tests.
+
+## Backend wrapper and build commands
+
+No globally installed Gradle or bundled gradle-dist/ directory is required.
+A fresh clone must include all four wrapper files:
+
+- backend/gradlew
+- backend/gradlew.bat
+- backend/gradle/wrapper/gradle-wrapper.jar
+- backend/gradle/wrapper/gradle-wrapper.properties
+
+The wrapper downloads Gradle 8.14 from the official HTTPS distribution URL and
+verifies the SHA-256 pinned in its properties. First use requires access to the
+distribution host and its redirects; building also requires the Gradle Plugin
+Portal and Maven Central. Later builds reuse the cache. No separate backend
+dependency installation is needed: Gradle resolves dependencies during builds.
+
+~~~powershell
+# Download/verify the pinned Gradle distribution and print JVM/version details.
+.\backend\gradlew.bat -p backend --version
+
+# Compile production sources without starting Spring or opening SQLite.
+.\backend\gradlew.bat -p backend compileJava --no-daemon
+
+# Compile test sources without executing tests.
+.\backend\gradlew.bat -p backend compileTestJava --no-daemon
+
+# Clean, compile and package; explicitly exclude test execution.
+.\backend\gradlew.bat -p backend clean build -x test --no-daemon
+~~~
+
+The fixed project name in backend/settings.gradle is fitcore-backend.
+The executable artifact is backend/build/libs/fitcore-backend-0.0.1-SNAPSHOT.jar.
+The additional -plain.jar is not the Spring Boot executable archive.
+The assemble and bootJar tasks can also be used for packaging only.
+There is no configured backend lint/static-analysis task.
+
+On macOS/Linux, use the same wrapper through sh. This also works when an archive
+or checkout has not preserved the script's executable permission:
+
+~~~sh
+sh backend/gradlew -p backend --version
+sh backend/gradlew -p backend compileJava --no-daemon
+sh backend/gradlew -p backend compileTestJava --no-daemon
+sh backend/gradlew -p backend clean build -x test --no-daemon
+~~~
+
+## Tests and database safety
+
+The configured backend test command is shown below for reference. It was not
+executed for Task 01.
+
+~~~powershell
+.\backend\gradlew.bat -p backend test --no-daemon
+~~~
+
+There are currently no authored backend tests. Future Spring context/database
+tests must use an isolated disposable database before execution. For this task,
+build -x test is the supported database-safe build command; compileTestJava only
+compiles test sources. Neither compilation nor packaging calls application main.
+
+Do not use bootRun, java -jar, or IDE backend startup to verify this build task.
+The application currently uses a relative fitcore.db path and Hibernate
+ddl-auto=update; startup may modify a database. Task 01 does not change runtime
+database settings, create demo data, or modify either existing SQLite file.
+
+Record and compare both original database files before and after verification:
+
+~~~powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'fitcore.db', 'backend\fitcore.db'
+~~~
+
+## Scope of lint cleanup
+
+Source cleanup is limited to unused bindings/imports and placing helper
+declarations before the effects that reference them. Five documented line-scoped
+React set-state-in-effect exceptions retain existing initialization timing:
+two loaders update state after HTTP awaits, two effects hydrate identity from
+external localStorage, and one preserves the no-session loading fallback.
+Rules remain enabled project-wide. Membership, booking, coaching, workout,
+authentication and authorization behavior are unchanged by this task.
+
+## Local files and Git
+
+The .gitignore file covers local databases and sidecars, environment/credential
+files, dependencies, generated bundles and Java output, Gradle distributions and
+caches, logs, IDE state and personal configuration. It explicitly includes the
+required wrapper JAR. Sanitized .env.example files may be shared; real credentials
+must remain local. Ignore rules do not remove files already tracked by Git.
+
+The supplied project was not inside a Git repository, including its parent
+directories, when Task 01 was performed. No Git repository was initialized.
+No changes were committed or pushed.
