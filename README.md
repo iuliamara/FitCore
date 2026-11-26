@@ -119,22 +119,32 @@ sh backend/gradlew -p backend clean build -x test --no-daemon
 
 ## Tests and database safety
 
-The configured backend test command is shown below for reference. It was not
-executed for Task 01.
+Task 02 adds focused database tests. Every application context in those tests
+uses an explicit temporary SQLite path; no historical database is a test target.
 
 ~~~powershell
 .\backend\gradlew.bat -p backend test --no-daemon
 ~~~
 
-There are currently no authored backend tests. Future Spring context/database
-tests must use an isolated disposable database before execution. For this task,
-build -x test is the supported database-safe build command; compileTestJava only
-compiles test sources. Neither compilation nor packaging calls application main.
+The full backend build now safely runs these isolated tests. Use build -x test
+only when intentionally requesting compilation/packaging without test execution.
+Neither compilation nor packaging calls application main.
 
-Do not use bootRun, java -jar, or IDE backend startup to verify this build task.
-The application currently uses a relative fitcore.db path and Hibernate
-ddl-auto=update; startup may modify a database. Task 01 does not change runtime
-database settings, create demo data, or modify either existing SQLite file.
+## Database profiles and startup
+
+Task 02 uses Flyway versioned migrations and Hibernate schema validation. The
+default development database is user home/.fitcore/development/fitcore-dev.db;
+the explicit demo profile uses user home/.fitcore/demo/fitcore-demo.db. An absolute
+FITCORE_DB_PATH can choose another directory with the matching profile filename.
+The test profile requires an explicit temporary path. Historical fitcore.db files
+are never startup targets. Normal development startup does not create demo users.
+
+See [database development](docs/database-development.md) for exact PowerShell
+startup commands, all environment variables, synthetic account identifiers,
+fixed-reference fixtures, safe fresh-demo instructions, migration conventions,
+constraint decisions, and current security limitations. [.env.example](.env.example)
+is a reference template, not automatically loaded configuration. Runtime remains
+local; authentication/authorization redesign is reserved for Task 03.
 
 Record and compare both original database files before and after verification:
 
@@ -144,7 +154,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'fitcore.db', 'backend\fitcore.db'
 
 ## Scope of lint cleanup
 
-Source cleanup is limited to unused bindings/imports and placing helper
+Task 01 source cleanup was limited to unused bindings/imports and placing helper
 declarations before the effects that reference them. Five documented line-scoped
 React set-state-in-effect exceptions retain existing initialization timing:
 two loaders update state after HTTP awaits, two effects hydrate identity from
@@ -163,3 +173,6 @@ must remain local. Ignore rules do not remove files already tracked by Git.
 The supplied project was not inside a Git repository, including its parent
 directories, when Task 01 was performed. No Git repository was initialized.
 No changes were committed or pushed.
+
+Task 02 found an existing Git repository at the project root. It did not initialize
+a repository, commit changes or push anything.

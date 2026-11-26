@@ -9,6 +9,7 @@ import lombok.Data;
 public class TipAbonament {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
     
     private String denumire;
@@ -17,6 +18,7 @@ public class TipAbonament {
     private String beneficii;
     
     @Column(name = "este_activ", columnDefinition = "INTEGER DEFAULT 1")
+    @Convert(converter = BooleanToIntegerConverter.class)
     private Boolean esteActiv;
 
     public void setEsteActiv(Boolean esteActiv) {

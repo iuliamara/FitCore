@@ -9,6 +9,7 @@ import lombok.Data;
 public class Rezervare {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
 
     @ManyToOne

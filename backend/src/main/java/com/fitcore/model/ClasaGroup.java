@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 public class ClasaGroup {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
     
     private String tip; // ex: Yoga, Cycling
@@ -17,6 +18,6 @@ public class ClasaGroup {
     private Integer capacitateMaxima;
     private Integer locuriDisponibile;
 
-    @Column(name = "trainer_id")
+    @Column(name = "trainer_id", columnDefinition = "INTEGER")
     private Long trainerId;
 }

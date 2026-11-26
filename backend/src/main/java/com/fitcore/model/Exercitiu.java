@@ -8,6 +8,7 @@ import lombok.Data;
 public class Exercitiu {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
     private String nume;
     private Integer serii;

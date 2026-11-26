@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 public class Colaborare {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)

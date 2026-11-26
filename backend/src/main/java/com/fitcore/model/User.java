@@ -10,10 +10,11 @@ import lombok.Data;
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
     
     private String nume;
     private String email;
     private String parola;
-    private String rol; // 'CLIENT', 'TRAINER', 'ADMIN'
+    private String rol; // 'CLIENT', 'ANTRENOR', 'ADMIN'
 }

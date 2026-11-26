@@ -10,6 +10,7 @@ import java.time.LocalDate;
 public class AbonamentClient {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
 
     @ManyToOne
@@ -22,5 +23,6 @@ public class AbonamentClient {
 
     private LocalDate dataActivare;
     private LocalDate dataExpirare;
+    @Convert(converter = BooleanToIntegerConverter.class)
     private Boolean esteActiv;
 }

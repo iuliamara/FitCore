@@ -10,6 +10,7 @@ import java.util.List;
 public class PlanAntrenament {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(columnDefinition = "INTEGER")
     private Long id;
 
     @ManyToOne
