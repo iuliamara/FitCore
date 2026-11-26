@@ -1,9 +1,9 @@
+import { getCurrentUser, setCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import axios from '../../api'
 import Sidebar from '../components/Sidebar'
 
 function Profile({ onNavigate }) {
-  const [user, setUser] = useState(null)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [weight, setWeight] = useState('')
@@ -14,10 +14,9 @@ function Profile({ onNavigate }) {
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    // Preluăm user-ul salvat în localStorage la Login/SignUp
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    // Identity was restored by App from the authenticated /me response.
+    const storedUser = getCurrentUser()
     if (storedUser) {
-      setUser(storedUser)
       setName(storedUser.nume || '')
       setEmail(storedUser.email || '')
       setWeight(storedUser.greutate || '')
@@ -37,18 +36,16 @@ function Profile({ onNavigate }) {
     setMessage('')
 
     try {
-      // Trimitem obiectul complet la backend pentru update
-      const response = await axios.put('http://localhost:8081/api/auth/update-profile', {
-        ...user,
+      // Only editable profile fields belong in this contract.
+      const response = await axios.put('/auth/update-profile', {
         nume: name,
         greutate: parseFloat(weight),
         inaltime: parseFloat(height),
         obiectiv: goal
       })
 
-      // Actualizăm și starea locală și localStorage
-      localStorage.setItem('user', JSON.stringify(response.data))
-      setUser(response.data)
+      // Actualizăm și starea locală și sesiunea din memorie
+      setCurrentUser(response.data)
       setMessage('Profil actualizat cu succes!')
     } catch {
       setMessage('A apărut o eroare la salvarea datelor pe server.')

@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useEffect, useState } from 'react';
 import { createTrainingPlan, getActiveClients, getTrainerPlans } from '../../api';
 
@@ -33,9 +34,9 @@ function TrainerPlans({ onNavigate }) {
   };
 
   useEffect(() => {
-    const user = JSON.parse(localStorage.getItem('user'));
+    const user = getCurrentUser();
     if (user?.id) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time identity hydration from external localStorage and the existing initial render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time identity hydration from the server-verified session cache and the existing initial render.
       setTrainerId(user.id);
       loadClients(user.id);
       loadPlans(user.id);

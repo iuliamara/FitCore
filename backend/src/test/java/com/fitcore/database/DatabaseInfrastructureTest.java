@@ -32,8 +32,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(1, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("1", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(2, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("2", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -55,11 +55,11 @@ class DatabaseInfrastructureTest {
 
     @Test
     void joinedEntitiesPersistAndRestartPreservesDataWithoutDemoSeeding() {
-        try (var context = open(temporary, "dev", Map.of("fitcore.demo.password", DEMO_PASSWORD))) {
+        try (var context = open(temporary, "dev", Map.of("fitcore.demo.password", ENCODED_PASSWORD))) {
             Client client = new Client();
             client.setNume("Synthetic Member");
             client.setEmail("persist.member@example.test");
-            client.setParola(DEMO_PASSWORD);
+            client.setParola(ENCODED_PASSWORD);
             client.setRol("CLIENT");
             // Signup currently uses zeros, so the schema must accept these placeholders.
             client.setGreutate(0.0);
@@ -68,13 +68,13 @@ class DatabaseInfrastructureTest {
             Antrenor trainer = new Antrenor();
             trainer.setNume("Synthetic Trainer");
             trainer.setEmail("persist.trainer@example.test");
-            trainer.setParola(DEMO_PASSWORD);
+            trainer.setParola(ENCODED_PASSWORD);
             trainer.setRol("ANTRENOR");
             context.getBean(AntrenorRepository.class).save(trainer);
             Staff staff = new Staff();
             staff.setNume("Synthetic Admin");
             staff.setEmail("persist.admin@example.test");
-            staff.setParola(DEMO_PASSWORD);
+            staff.setParola(ENCODED_PASSWORD);
             staff.setRol("ADMIN");
             staff.setNivelAcces("ADMIN");
             new TransactionTemplate(context.getBean(PlatformTransactionManager.class))
@@ -95,7 +95,7 @@ class DatabaseInfrastructureTest {
             assertEquals(1, context.getBean(AntrenorRepository.class).count());
             assertEquals(1, count(context.getBean(JdbcTemplate.class), "staff"));
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
-            assertEquals(1, context.getBean(Flyway.class).info().applied().length);
+            assertEquals(2, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }
@@ -104,11 +104,11 @@ class DatabaseInfrastructureTest {
     void constraintsRejectInvalidReferencesEmailRolesAndNumbers() {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Synthetic Member','unique@example.test',?,'CLIENT')", DEMO_PASSWORD);
+            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Synthetic Member','unique@example.test',?,'CLIENT')", ENCODED_PASSWORD);
             long member = jdbc.queryForObject("SELECT id FROM users WHERE email='unique@example.test'", Long.class);
             jdbc.update("INSERT INTO clients(id,greutate,inaltime) VALUES (?,0,0)", member);
             assertThrows(DataAccessException.class, () -> jdbc.update(
-                    "INSERT INTO users(nume,email,parola,rol) VALUES ('Duplicate','UNIQUE@example.test',?,'CLIENT')", DEMO_PASSWORD));
+                    "INSERT INTO users(nume,email,parola,rol) VALUES ('Duplicate','UNIQUE@example.test',?,'CLIENT')", ENCODED_PASSWORD));
             assertThrows(DataAccessException.class, () -> jdbc.update("INSERT INTO clients(id) VALUES (99999)"));
             assertThrows(DataAccessException.class, () -> jdbc.update("INSERT INTO antrenori(id) VALUES (?)", member));
             assertThrows(DataAccessException.class, () -> jdbc.update("UPDATE users SET rol='ANTRENOR' WHERE id=?", member));
@@ -144,10 +144,11 @@ class DatabaseInfrastructureTest {
     void supportedUpgradePreservesDataAndFailedMigrationRollsBack() {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Upgrade fixture','upgrade@example.test',?,'CLIENT')", DEMO_PASSWORD);
+            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Upgrade fixture','upgrade@example.test',?,'CLIENT')", ENCODED_PASSWORD);
             long member = jdbc.queryForObject("SELECT id FROM users WHERE email='upgrade@example.test'", Long.class);
             jdbc.update("INSERT INTO clients(id) VALUES (?)", member);
             Flyway upgrade = Flyway.configure().dataSource(context.getBean(DataSource.class))
+                    .javaMigrations(context.getBean(org.flywaydb.core.api.migration.JavaMigration.class))
                     .locations("classpath:db/migration", "classpath:db/test-upgrade")
                     .placeholders(Map.of("fitcore_environment", "test")).cleanDisabled(true).load();
             assertEquals(1, upgrade.migrate().migrationsExecuted);
@@ -155,12 +156,13 @@ class DatabaseInfrastructureTest {
             assertEquals(1, count(jdbc, "users"));
             assertEquals(1, count(jdbc, "migration_probe"));
             Flyway broken = Flyway.configure().dataSource(context.getBean(DataSource.class))
+                    .javaMigrations(context.getBean(org.flywaydb.core.api.migration.JavaMigration.class))
                     .locations("classpath:db/migration", "classpath:db/test-upgrade", "classpath:db/test-failure")
                     .placeholders(Map.of("fitcore_environment", "test")).cleanDisabled(true).load();
             assertThrows(FlywayException.class, broken::migrate);
             assertEquals(1, count(jdbc, "users"));
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE name='rollback_probe'", Integer.class));
-            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
         }
     }
 

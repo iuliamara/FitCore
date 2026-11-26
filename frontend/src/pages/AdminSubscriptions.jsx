@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import axios from '../../api'
 import Sidebar from '../components/Sidebar'
 
 function AdminSubscriptions({ onNavigate }) {
@@ -16,7 +16,7 @@ function AdminSubscriptions({ onNavigate }) {
     beneficii: ''
   })
 
-  const API_BASE = 'http://localhost:8081/api/abonamente'
+  const API_BASE = '/abonamente'
 
   useEffect(() => {
     fetchSubscriptions()

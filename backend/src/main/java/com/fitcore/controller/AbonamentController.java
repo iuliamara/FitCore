@@ -9,11 +9,13 @@ import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
+import com.fitcore.security.ResourceAccess;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/abonamente")
-@CrossOrigin(origins = "http://localhost:5173")
 public class AbonamentController {
+    @Autowired private ResourceAccess access;
 
     @Autowired
     private AbonamentService abonamentService;
@@ -24,6 +26,7 @@ public class AbonamentController {
     }
 
     @GetMapping("/client/{clientId}/activ")
+    @PreAuthorize("@access.own(#clientId)")
     public ResponseEntity<AbonamentClient> getAbonamentActiv(@PathVariable("clientId") Long clientId) {
         AbonamentClient abonament = abonamentService.getAbonamentActiv(clientId);
         if (abonament != null) {
@@ -38,12 +41,14 @@ public class AbonamentController {
             @RequestBody(required = false) Map<String, Long> payload,
             @RequestParam(name = "clientId", required = false) Long clientId,
             @RequestParam(name = "tipId", required = false) Long tipId) {
+        access.actor(clientId);
+        if (payload != null) {
+            access.actor(payload.get("clientId"));
+            if (tipId == null) tipId = payload.get("tipId");
+            if (tipId == null) tipId = payload.get("tipAbonamentId");
+        }
+        clientId = access.currentId();
         try {
-            if (payload != null) {
-                if (clientId == null) clientId = payload.get("clientId");
-                if (tipId == null) tipId = payload.get("tipId");
-                if (tipId == null) tipId = payload.get("tipAbonamentId");
-            }
             if (clientId == null || tipId == null) {
                 return ResponseEntity.badRequest().body("clientId și tipId sunt obligatorii.");
             }

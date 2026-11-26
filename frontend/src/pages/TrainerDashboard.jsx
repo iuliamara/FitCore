@@ -1,5 +1,6 @@
+import { getCurrentUser } from '../../api'
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import axios from '../../api';
 
 function TrainerDashboard({ onNavigate }) {
   const [stats, setStats] = useState({
@@ -14,7 +15,7 @@ function TrainerDashboard({ onNavigate }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const trainerId = localStorage.getItem('userId');
+    const trainerId = getCurrentUser()?.id;
     if (trainerId) {
       loadDashboardData(trainerId);
     } else {
@@ -27,15 +28,15 @@ function TrainerDashboard({ onNavigate }) {
       setLoading(true);
 
       // Load stats
-      const statsResponse = await axios.get(`http://localhost:8081/api/trainer/${trainerId}/dashboard-stats`);
+      const statsResponse = await axios.get(`/trainer/${trainerId}/dashboard-stats`);
       setStats(statsResponse.data);
 
       // Load pending requests
-      const pendingResponse = await axios.get(`http://localhost:8081/api/colaborari/trainer/${trainerId}/pending`);
+      const pendingResponse = await axios.get(`/colaborari/trainer/${trainerId}/pending`);
       setPendingRequests(pendingResponse.data);
 
       // Load upcoming classes
-      const classesResponse = await axios.get(`http://localhost:8081/api/trainer/${trainerId}/upcoming-classes`);
+      const classesResponse = await axios.get(`/trainer/${trainerId}/upcoming-classes`);
       setUpcomingClasses(classesResponse.data);
 
     } catch (error) {
@@ -47,9 +48,9 @@ function TrainerDashboard({ onNavigate }) {
 
   const handleAccept = async (colaborareId) => {
     try {
-      await axios.put(`http://localhost:8081/api/colaborari/${colaborareId}/accept`);
+      await axios.put(`/colaborari/${colaborareId}/accept`);
       // Reload data after accepting
-      const trainerId = localStorage.getItem('userId');
+      const trainerId = getCurrentUser()?.id;
       loadDashboardData(trainerId);
     } catch (error) {
       console.error('Error accepting request:', error);
@@ -58,9 +59,9 @@ function TrainerDashboard({ onNavigate }) {
 
   const handleReject = async (colaborareId) => {
     try {
-      await axios.put(`http://localhost:8081/api/colaborari/${colaborareId}/reject`);
+      await axios.put(`/colaborari/${colaborareId}/reject`);
       // Reload data after rejecting
-      const trainerId = localStorage.getItem('userId');
+      const trainerId = getCurrentUser()?.id;
       loadDashboardData(trainerId);
     } catch (error) {
       console.error('Error rejecting request:', error);

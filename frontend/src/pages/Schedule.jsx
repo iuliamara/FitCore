@@ -1,5 +1,6 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import axios from '../../api'
 import Sidebar from '../components/Sidebar'
 
 const DAY_NAMES = ['Dum', 'Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm']
@@ -52,7 +53,7 @@ function Schedule({ onNavigate }) {
     try {
       setLoading(true)
       // Endpoint Java pentru listarea tuturor claselor programate
-      const response = await axios.get('http://localhost:8081/api/clase')
+      const response = await axios.get('/clase')
       setAllClasses(response.data)
     } catch (error) {
       console.error("Eroare la încărcarea claselor:", error)
@@ -62,11 +63,11 @@ function Schedule({ onNavigate }) {
   }
 
   const fetchUserBookings = async () => {
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
     if (!storedUser) return
 
     try {
-      const response = await axios.get(`http://localhost:8081/api/rezervari/user/${storedUser.id}`)
+      const response = await axios.get(`/rezervari/user/${storedUser.id}`)
       setBookedIds(response.data.map(r => r.clasa.id))
     } catch (error) {
       console.error("Eroare la încărcarea rezervărilor utilizatorului:", error)
@@ -77,7 +78,7 @@ function Schedule({ onNavigate }) {
     setLoadingId(cls.id)
     setMessage('')
 
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
 
     if (!storedUser) {
       setMessage('Trebuie să fii autentificat.')
@@ -86,7 +87,7 @@ function Schedule({ onNavigate }) {
     }
 
     try {
-      await axios.post('http://localhost:8081/api/rezervari', {
+      await axios.post('/rezervari', {
         utilizatorId: storedUser.id,
         clasaId: cls.id
       })

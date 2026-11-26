@@ -1,5 +1,6 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import axios from '../../api'
 import Sidebar from '../components/Sidebar'
 
 function TrainerClasses({ onNavigate }) {
@@ -21,12 +22,12 @@ function TrainerClasses({ onNavigate }) {
   const fetchClasses = async () => {
     try {
       setLoading(true)
-      const user = JSON.parse(localStorage.getItem('user'))
+      const user = getCurrentUser()
       const trainerId = user?.id
       
       if (trainerId) {
         // Fetch only this trainer's classes
-        const response = await axios.get(`http://localhost:8081/api/clase?trainerId=${trainerId}`)
+        const response = await axios.get(`/clase?trainerId=${trainerId}`)
         setClasses(response.data)
       } else {
         setMessage('Eroare: Nu s-a putut obține ID-ul antrenorului.')
@@ -48,7 +49,7 @@ function TrainerClasses({ onNavigate }) {
     setMessage('')
 
     try {
-      const user = JSON.parse(localStorage.getItem('user'))
+      const user = getCurrentUser()
       const trainerId = user?.id
       
       if (!trainerId) {
@@ -58,7 +59,7 @@ function TrainerClasses({ onNavigate }) {
       }
 
       const dataOra = `${form.data}T${form.ora}:00`
-      await axios.post('http://localhost:8081/api/clase', {
+      await axios.post('/clase', {
         tip: form.tip,
         capacitateMaxima: Number(form.capacitateMaxima),
         dataOra,
@@ -77,7 +78,7 @@ function TrainerClasses({ onNavigate }) {
 
   const handleDelete = async (id) => {
     try {
-      await axios.delete(`http://localhost:8081/api/clase/${id}`)
+      await axios.delete(`/clase/${id}`)
       setClasses(prev => prev.filter(clasa => clasa.id !== id))
       setMessage('Clasa a fost ștearsă.')
     } catch (error) {

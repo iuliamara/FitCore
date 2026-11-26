@@ -15,12 +15,14 @@ import com.fitcore.model.Client;
 import com.fitcore.model.Colaborare;
 import com.fitcore.service.AntrenorService;
 import com.fitcore.service.ColaborareService;
+import com.fitcore.security.ResourceAccess;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "http://localhost:5173")
 public class ColaborareController {
+    @Autowired private ResourceAccess access;
 
     @Autowired
     private ColaborareService colaborareService;
@@ -32,6 +34,7 @@ public class ColaborareController {
     private AntrenorService antrenorService;
 
     @PostMapping("/admin/sync-antrenori")
+    @PreAuthorize("denyAll()")
     public ResponseEntity<?> syncAntrenoriTable() {
         try {
             antrenorService.syncAntrenoriTable();
@@ -55,7 +58,7 @@ public class ColaborareController {
 
     @PostMapping("/colaborari/solicita")
     public ResponseEntity<?> solicitaColaborare(@RequestBody Map<String, Long> payload) {
-        Long clientId = payload.get("clientId");
+        Long clientId = access.actor(payload.get("clientId"));
         Long trainerId = payload.get("trainerId");
         if (clientId == null || trainerId == null) {
             return ResponseEntity.badRequest().body("clientId și trainerId sunt obligatorii.");
@@ -73,6 +76,7 @@ public class ColaborareController {
     }
 
     @GetMapping("/colaborari/activ/{clientId}")
+    @PreAuthorize("@access.own(#clientId)")
     public ResponseEntity<?> getActiv(@PathVariable Long clientId) {
         return colaborareService.getActiveColaborare(clientId)
                 .map(colaborare -> {
@@ -87,12 +91,14 @@ public class ColaborareController {
     }
 
     @GetMapping("/colaborari/client/{clientId}/pending-trainers")
+    @PreAuthorize("@access.own(#clientId)")
     public ResponseEntity<List<Long>> getPendingTrainerIds(@PathVariable Long clientId) {
         List<Long> trainerIds = colaborareService.getPendingAndAcceptedTrainerIds(clientId);
         return ResponseEntity.ok(trainerIds);
     }
 
     @GetMapping("/colaborari/trainer/{trainerId}/pending")
+    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<List<Map<String, Object>>> getPendingRequests(@PathVariable Long trainerId) {
         List<Map<String, Object>> requests = colaborareService.getPendingRequests(trainerId).stream().map(colaborare -> {
             Map<String, Object> dto = new HashMap<>();
@@ -106,6 +112,7 @@ public class ColaborareController {
     }
 
     @GetMapping("/colaborari/trainer/{trainerId}/accepted")
+    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<List<Map<String, Object>>> getActiveClients(@PathVariable Long trainerId) {
         List<Map<String, Object>> clients = colaborareService.getActiveClients(trainerId).stream().map(colaborare -> {
             Map<String, Object> dto = new HashMap<>();
@@ -119,6 +126,7 @@ public class ColaborareController {
     }
 
     @PutMapping("/colaborari/{colaborareId}/accept")
+    @PreAuthorize("@access.collaboration(#colaborareId)")
     public ResponseEntity<?> acceptRequest(@PathVariable Long colaborareId) {
         try {
             colaborareService.acceptRequest(colaborareId);
@@ -129,6 +137,7 @@ public class ColaborareController {
     }
 
     @PutMapping("/colaborari/{colaborareId}/reject")
+    @PreAuthorize("@access.collaboration(#colaborareId)")
     public ResponseEntity<?> rejectRequest(@PathVariable Long colaborareId) {
         try {
             colaborareService.rejectRequest(colaborareId);
@@ -139,6 +148,7 @@ public class ColaborareController {
     }
 
     @GetMapping("/trainer/{trainerId}/dashboard-stats")
+    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<Map<String, Object>> getDashboardStats(@PathVariable Long trainerId) {
         Map<String, Object> stats = new HashMap<>();
         stats.put("activeClients", colaborareService.getActiveClientsCount(trainerId));
@@ -150,6 +160,7 @@ public class ColaborareController {
     }
 
     @GetMapping("/trainer/{trainerId}/upcoming-classes")
+    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<List<Map<String, Object>>> getUpcomingClasses(@PathVariable Long trainerId) {
         List<Map<String, Object>> classes = clasaGroupService.getUpcomingClassesByTrainer(trainerId).stream().map(clasa -> {
             Map<String, Object> dto = new HashMap<>();
@@ -166,6 +177,7 @@ public class ColaborareController {
     }
 
     @GetMapping("/trainer/{trainerId}/classes-today")
+    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<List<Map<String, Object>>> getClassesToday(@PathVariable Long trainerId) {
         List<Map<String, Object>> classes = clasaGroupService.getClasesByTrainerToday(trainerId).stream().map(clasa -> {
             Map<String, Object> dto = new HashMap<>();

@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useEffect, useState } from 'react';
 import { getActivePlanForClient } from '../../api';
 
@@ -6,7 +7,7 @@ function Workout({ onNavigate }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const user = JSON.parse(localStorage.getItem('user'));
+    const user = getCurrentUser();
     if (user?.id) {
       getActivePlanForClient(user.id)
         .then((response) => {

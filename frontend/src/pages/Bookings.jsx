@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
 import Sidebar from '../components/Sidebar'
 import { getRezervari, cancelRezervare } from '../../api'
@@ -7,7 +8,7 @@ function Bookings({ onNavigate }) {
   const [loading, setLoading] = useState(true)
 
   const fetchBookings = async () => {
-    const user = JSON.parse(localStorage.getItem('user'))
+    const user = getCurrentUser()
     if (!user) return
 
     try {

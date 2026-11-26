@@ -149,7 +149,7 @@ unseeded domain tables cause a clear failure; no records are replaced.
 
 All accounts and names are synthetic. The account identifiers are:
 
-| Role selection | Account |
+| Server-assigned role | Account |
 | --- | --- |
 | CLIENT | member.active@example.test |
 | CLIENT | member.pending@example.test |
@@ -159,10 +159,12 @@ All accounts and names are synthetic. The account identifiers are:
 | ANTRENOR | trainer.two@example.test |
 | ADMIN | admin@example.test |
 
-Use the disposable password you supplied during initialization. It is never
-printed by initialization. Existing authentication still compares/stores plaintext
-and endpoints lack authorization. Keep this demo local; do not deploy or expose
-it publicly. Task 03 must replace/migrate these temporary credentials.
+Use the disposable password you supplied during initialization (minimum 12
+characters, maximum 72 UTF-8 bytes). Initialization encodes it with BCrypt and
+never prints it. Task 03 adds session authentication, CSRF and resource access
+checks. V2 upgrades supported V1 databases once, preserving their seed history
+and all domain relationships. See [security](security.md) for the migration and
+explicit local recovery procedure. Keep development/demo environments local.
 
 Dates derive from the initialization day in the configured zone. Daily fixtures
 and annual memberships keep a saved demo useful for up to a year without rewriting

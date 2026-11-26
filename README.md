@@ -64,7 +64,7 @@ npm.cmd run preview
 ~~~
 
 Vite's root is frontend/, its entry is frontend/index.html, and its output is
-frontend/dist/. The existing Vite configuration is retained. ESLint excludes
+frontend/dist/. Vite proxies /api to the backend on 127.0.0.1:8081. ESLint excludes
 dependency directories, generated frontend/Java output, coverage, Gradle caches
 and bundled/local build tools.
 
@@ -119,7 +119,7 @@ sh backend/gradlew -p backend clean build -x test --no-daemon
 
 ## Tests and database safety
 
-Task 02 adds focused database tests. Every application context in those tests
+Database and security integration tests run with filters enabled. Every context
 uses an explicit temporary SQLite path; no historical database is a test target.
 
 ~~~powershell
@@ -143,8 +143,10 @@ See [database development](docs/database-development.md) for exact PowerShell
 startup commands, all environment variables, synthetic account identifiers,
 fixed-reference fixtures, safe fresh-demo instructions, migration conventions,
 constraint decisions, and current security limitations. [.env.example](.env.example)
-is a reference template, not automatically loaded configuration. Runtime remains
-local; authentication/authorization redesign is reserved for Task 03.
+is a reference template, not automatically loaded configuration. See
+[authentication and security](docs/security.md) for session/CSRF API contracts,
+role and ownership restrictions, BCrypt migration and local account recovery.
+Keep the development/demo server local; future HTTPS requirements are documented there.
 
 Record and compare both original database files before and after verification:
 
@@ -154,13 +156,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'fitcore.db', 'backend\fitcore.db'
 
 ## Scope of lint cleanup
 
-Task 01 source cleanup was limited to unused bindings/imports and placing helper
-declarations before the effects that reference them. Five documented line-scoped
-React set-state-in-effect exceptions retain existing initialization timing:
-two loaders update state after HTTP awaits, two effects hydrate identity from
-external localStorage, and one preserves the no-session loading fallback.
-Rules remain enabled project-wide. Membership, booking, coaching, workout,
-authentication and authorization behavior are unchanged by this task.
+Line-scoped React set-state-in-effect exceptions retain existing initialization
+timing for asynchronous loaders and the server-verified, in-memory identity cache.
+Rules remain enabled project-wide. Task 03 adds secure authentication and resource
+access checks while preserving membership, booking, coaching and workout transitions.
 
 ## Local files and Git
 

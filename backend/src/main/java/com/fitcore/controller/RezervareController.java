@@ -8,21 +8,25 @@ import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
+import com.fitcore.security.ResourceAccess;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/rezervari")
-@CrossOrigin(origins = "http://localhost:5173")
 public class RezervareController {
+    @Autowired private ResourceAccess access;
 
     @Autowired
     private RezervareService rezervareService;
 
     @GetMapping("/user/{userId}")
+    @PreAuthorize("@access.own(#userId)")
     public List<Rezervare> getRezervariByUser(@PathVariable("userId") Long userId) {
         return rezervareService.getRezervariByUser(userId);
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("@access.reservation(#id)")
     public ResponseEntity<?> cancelRezervare(@PathVariable("id") Long id) {
         try {
             rezervareService.cancelRezervare(id);
@@ -34,8 +38,8 @@ public class RezervareController {
 
     @PostMapping
     public ResponseEntity<?> createRezervare(@RequestBody Map<String, Long> payload) {
+        Long utilizatorId = access.actor(payload.get("utilizatorId"));
         try {
-            Long utilizatorId = payload.get("utilizatorId");
             Long clasaId = payload.get("clasaId");
             Rezervare noua = rezervareService.createRezervare(utilizatorId, clasaId);
             return ResponseEntity.ok(noua);

@@ -10,6 +10,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -31,14 +33,16 @@ public class DemoDataInitializer implements ApplicationRunner {
     private final TransactionTemplate transaction;
     private final DemoProperties properties;
     private final Clock clock;
+    private final PasswordEncoder encoder;
 
     public DemoDataInitializer(EntityManager entities, JdbcTemplate jdbc,
-            PlatformTransactionManager manager, DemoProperties properties, Clock clock) {
+            PlatformTransactionManager manager, DemoProperties properties, Clock clock, PasswordEncoder encoder) {
         this.entities = entities;
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(manager);
         this.properties = properties;
         this.clock = clock;
+        this.encoder = encoder;
     }
 
     @Override
@@ -48,8 +52,10 @@ public class DemoDataInitializer implements ApplicationRunner {
                 LOG.info("Demo fixtures already initialized; preserving existing records.");
                 return;
             }
-            if (properties.password() == null || properties.password().isBlank()) {
-                throw new IllegalStateException("Set a disposable FITCORE_DEMO_PASSWORD to initialize a fresh local demo.");
+            if (properties.password() == null || properties.password().isBlank()
+                    || properties.password().codePointCount(0, properties.password().length()) < 12
+                    || properties.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+                throw new IllegalStateException("Set a disposable FITCORE_DEMO_PASSWORD of at least 12 characters and at most 72 UTF-8 bytes.");
             }
             if (properties.days() < 1 || properties.days() > 365) {
                 throw new IllegalStateException("FITCORE_DEMO_DAYS must be between 1 and 365.");
@@ -65,7 +71,7 @@ public class DemoDataInitializer implements ApplicationRunner {
             entities.flush();
             jdbc.update("INSERT INTO demo_seed_history(version, reference_date, days, created_at) VALUES (1, ?, ?, ?)",
                     Date.valueOf(day), properties.days(), Timestamp.valueOf(day.atStartOfDay()));
-            LOG.warn("Disposable LOCAL demo fixtures initialized. Authentication remains plaintext and unprotected; do not expose this server publicly.");
+            LOG.info("Disposable local demo fixtures initialized with encoded credentials.");
         });
     }
 
@@ -117,7 +123,7 @@ public class DemoDataInitializer implements ApplicationRunner {
     private void account(User user, String email, String name, String role) {
         user.setEmail(email);
         user.setNume(name);
-        user.setParola(properties.password());
+        user.setParola(encoder.encode(properties.password()));
         user.setRol(role);
     }
 

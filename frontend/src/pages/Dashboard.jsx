@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
 import Sidebar from '../components/Sidebar'
 import { getRezervari, cancelRezervare } from '../../api'
@@ -30,9 +31,9 @@ function Dashboard({ onNavigate }) {
   }
 
   useEffect(() => {
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
     if (storedUser) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time hydration from external localStorage and the existing initial render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time hydration from the server-verified session cache and the existing initial render.
       setUser(storedUser)
       fetchUpcomingBookings(storedUser.id)
     } else {

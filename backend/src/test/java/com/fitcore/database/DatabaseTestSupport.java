@@ -10,7 +10,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 final class DatabaseTestSupport {
-    static final String DEMO_PASSWORD = "disposable-test-fixture-only";
+    static final String DEMO_PASSWORD = java.util.UUID.randomUUID().toString();
+    static final String ENCODED_PASSWORD = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(DEMO_PASSWORD);
     static final String REFERENCE_DATE = "2031-04-05";
 
     private DatabaseTestSupport() {
@@ -23,6 +24,7 @@ final class DatabaseTestSupport {
         settings.put("logging.level.root", "ERROR");
         settings.put("fitcore.database.path", directory.resolve("fitcore-" + profile + ".db").toAbsolutePath().toString());
         settings.put("fitcore.database.pool-size", "2");
+        settings.put("fitcore.security.bcrypt-strength", "10");
         settings.put("fitcore.demo.password", "");
         settings.put("fitcore.demo.reference-date", REFERENCE_DATE);
         settings.put("fitcore.demo.days", "7");

@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
 import Sidebar from '../components/Sidebar'
 import { getAntrenori, getAntrenorActiv, solicitaAntrenor, getPendingTrainerIds } from '../../api'
@@ -16,7 +17,7 @@ function Trainers({ onNavigate }) {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const storedUser = JSON.parse(localStorage.getItem('user'))
+      const storedUser = getCurrentUser()
       if (!storedUser) return
 
       const trainersResponse = await getAntrenori()
@@ -40,7 +41,7 @@ function Trainers({ onNavigate }) {
 
   const handleRequest = async (trainer) => {
     setMessage('')
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
     if (!storedUser) return
 
     try {

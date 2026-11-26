@@ -38,7 +38,11 @@ class DemoDatabaseTest {
                     Map.entry("rezervari", 23), Map.entry("colaborari", 4), Map.entry("plan_antrenament", 2),
                     Map.entry("exercitiu", 6), Map.entry("demo_seed_history", 1)), counts(jdbc));
             assertEquals(7, jdbc.queryForObject("SELECT count(*) FROM users WHERE email LIKE '%@example.test'", Integer.class));
-            assertEquals(7, jdbc.queryForObject("SELECT count(*) FROM users WHERE parola=?", Integer.class, DEMO_PASSWORD));
+            var encoder = context.getBean(org.springframework.security.crypto.password.PasswordEncoder.class);
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users WHERE parola=?", Integer.class, DEMO_PASSWORD));
+            assertEquals(7, jdbc.queryForObject("SELECT count(*) FROM users WHERE password_encoding='BCRYPT' AND password_reset_required=0", Integer.class));
+            assertTrue(jdbc.queryForList("SELECT parola FROM users", String.class).stream()
+                    .allMatch(hash -> encoder.matches(DEMO_PASSWORD, hash)));
             assertEquals(0, jdbc.queryForList("PRAGMA foreign_key_check").size());
             assertEquals(0, jdbc.queryForObject("""
                     SELECT count(*) FROM clase_grup c WHERE c.capacitate_maxima-c.locuri_disponibile
@@ -73,12 +77,14 @@ class DemoDatabaseTest {
     @Test
     void repeatedSeedAndRestartPreserveRecordsAndUserEdits() {
         Map<String, Integer> before;
+        String changedHash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(java.util.UUID.randomUUID().toString());
         try (var context = open(temporary, "demo", Map.of("fitcore.demo.password", DEMO_PASSWORD))) {
             var jdbc = context.getBean(JdbcTemplate.class);
             before = counts(jdbc);
             context.getBean(DemoDataInitializer.class).run(new DefaultApplicationArguments());
             assertEquals(before, counts(jdbc));
             jdbc.update("UPDATE clients SET greutate=91.5 WHERE id=(SELECT min(id) FROM clients)");
+            jdbc.update("UPDATE users SET parola=? WHERE id=(SELECT min(id) FROM clients)", changedHash);
             jdbc.update("UPDATE plan_antrenament SET tip_plan='Edited demo plan' WHERE id=(SELECT min(id) FROM plan_antrenament)");
             jdbc.update("UPDATE clase_grup SET tip='Edited demo class' WHERE id=(SELECT min(id) FROM clase_grup)");
             jdbc.update("UPDATE abonamente_clienti SET este_activ=0 WHERE id=(SELECT min(id) FROM abonamente_clienti)");
@@ -88,6 +94,7 @@ class DemoDatabaseTest {
         try (var context = open(temporary, "demo", Map.of("fitcore.demo.reference-date", "2032-06-07"))) {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(before, counts(jdbc));
+            assertTrue(changedHash.equals(jdbc.queryForObject("SELECT parola FROM users WHERE id=(SELECT min(id) FROM clients)", String.class)));
             assertEquals(91.5, jdbc.queryForObject("SELECT greutate FROM clients ORDER BY id LIMIT 1", Double.class));
             assertEquals("Edited demo plan", jdbc.queryForObject("SELECT tip_plan FROM plan_antrenament ORDER BY id LIMIT 1", String.class));
             assertEquals("Edited demo class", jdbc.queryForObject("SELECT tip FROM clase_grup ORDER BY id LIMIT 1", String.class));
@@ -133,7 +140,7 @@ class DemoDatabaseTest {
     void existingUnseededDomainDataIsNeverReplaced() {
         try (var context = open(temporary, "demo", Map.of("fitcore.demo.enabled", "false"))) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Preserved fixture','preserve@example.test',?,'CLIENT')", DEMO_PASSWORD);
+            jdbc.update("INSERT INTO users(nume,email,parola,rol) VALUES ('Preserved fixture','preserve@example.test',?,'CLIENT')", ENCODED_PASSWORD);
             jdbc.update("INSERT INTO clients(id) SELECT id FROM users WHERE email='preserve@example.test'");
         }
         RuntimeException failure = assertThrows(RuntimeException.class,

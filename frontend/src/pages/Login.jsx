@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import axios from 'axios';
+import { login } from '../../api';
 
 function Login({ onNavigate }) {
-  const [role, setRole] = useState('CLIENT'); 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -14,18 +13,9 @@ function Login({ onNavigate }) {
     setLoading(true);
 
     try {
-      // Apelăm endpoint-ul de Java configurat pe portul 8081
-      const response = await axios.post('http://localhost:8081/api/auth/login', {
-        email: email,
-        parola: password, // Trebuie să corespundă cu denumirea din entitatea User din Java
-        rol: role
-      });
-
+      const response = await login(email, password);
       const user = response.data;
       setLoading(false);
-
-      // Persistăm datele utilizatorului pentru sesiune[cite: 8]
-      localStorage.setItem('user', JSON.stringify(user));
 
       // Redirecționare în funcție de rolul returnat de backend[cite: 8]
       if (user.rol === 'CLIENT') onNavigate('dashboard');
@@ -34,8 +24,7 @@ function Login({ onNavigate }) {
 
     } catch (err) {
       setLoading(false);
-      // Preluăm mesajul de eroare returnat de Spring Boot (ex: "Parolă incorectă")[cite: 8]
-      setError(err.response?.data || 'Eroare la autentificare. Verifică datele.');
+      setError(err.response?.status === 401 ? 'Email sau parolă incorectă.' : 'Autentificarea nu a reușit. Verifică datele și conexiunea.');
     }
   };
 
@@ -44,32 +33,7 @@ function Login({ onNavigate }) {
       <div className="auth-box">
         <h1 className="logo">FitCore</h1>
         <h2>Autentificare</h2>
-        <p className="subtitle">Alege rolul și introdu datele tale</p>
-
-        {/* Selector de roluri sincronizat cu majusculele din baza de date[cite: 8] */}
-        <div className="role-selector">
-          <div 
-            className={`role-option ${role === 'CLIENT' ? 'role-active' : ''}`} 
-            onClick={() => setRole('CLIENT')}
-          >
-            <div className="role-circle">👤</div>
-            <div className="role-label">Client</div>
-          </div>
-          <div 
-            className={`role-option ${role === 'ANTRENOR' ? 'role-active' : ''}`} 
-            onClick={() => setRole('ANTRENOR')}
-          >
-            <div className="role-circle">💪</div>
-            <div className="role-label">Antrenor</div>
-          </div>
-          <div 
-            className={`role-option ${role === 'ADMIN' ? 'role-active' : ''}`} 
-            onClick={() => setRole('ADMIN')}
-          >
-            <div className="role-circle">⚙️</div>
-            <div className="role-label">Admin</div>
-          </div>
-        </div>
+        <p className="subtitle">Introdu datele contului tău</p>
 
         {error && <div className="error-message" style={{ color: 'red', marginBottom: '10px' }}>{error}</div>}
 

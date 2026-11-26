@@ -1,5 +1,6 @@
+import { getCurrentUser, setCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import axios from '../../api'
 import Sidebar from '../components/Sidebar'
 
 function Subscription({ onNavigate }) {
@@ -9,7 +10,7 @@ function Subscription({ onNavigate }) {
   const [buying, setBuying] = useState(false)
   const [message, setMessage] = useState('')
 
-  const API_URL = 'http://localhost:8081/api/abonamente/tipuri'
+  const API_URL = '/abonamente/tipuri'
 
   useEffect(() => {
     fetchData()
@@ -22,17 +23,17 @@ function Subscription({ onNavigate }) {
       const typesResponse = await axios.get(API_URL)
       setSubscriptionTypes(typesResponse.data)
 
-      // 2. Preluăm user-ul din localStorage pentru a obține clientId
-      const storedUser = JSON.parse(localStorage.getItem('user'))
+      // 2. Preluăm user-ul din sesiunea verificată pentru a obține clientId
+      const storedUser = getCurrentUser()
       if (storedUser && storedUser.id) {
         try {
           // 3. Verificăm dacă există un abonament activ în baza de date
-          const activeResponse = await axios.get(`http://localhost:8081/api/abonamente/client/${storedUser.id}/activ`)
+          const activeResponse = await axios.get(`/abonamente/client/${storedUser.id}/activ`)
           if (activeResponse.status === 200) {
             setCurrentSubscription(activeResponse.data)
-            // Actualizăm și localStorage cu datele reale din baza de date
+            // Actualizăm și sesiunea din memorie cu datele reale din baza de date
             const updatedUser = { ...storedUser, abonamentActiv: activeResponse.data }
-            localStorage.setItem('user', JSON.stringify(updatedUser))
+            setCurrentUser(updatedUser)
           } else {
             setCurrentSubscription(null)
           }
@@ -51,11 +52,11 @@ function Subscription({ onNavigate }) {
   const handleBuy = async (type) => {
     setBuying(true)
     setMessage('')
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
 
     try {
       // 3. Trimitem cererea de activare abonament către backend[cite: 8]
-      const response = await axios.post(`http://localhost:8081/api/abonamente/activeaza`, {
+      const response = await axios.post(`/abonamente/activeaza`, {
         clientId: storedUser.id,
         tipId: type.id
       })
@@ -63,9 +64,9 @@ function Subscription({ onNavigate }) {
       setCurrentSubscription(response.data)
       setMessage(`Abonament ${type.denumire} activat cu succes!`)
       
-      // Actualizăm și obiectul user din localStorage
+      // Actualizăm și obiectul user din sesiunea verificată
       const updatedUser = { ...storedUser, abonamentActiv: response.data }
-      localStorage.setItem('user', JSON.stringify(updatedUser))
+      setCurrentUser(updatedUser)
     } catch {
       setMessage('Eroare la activarea abonamentului. Reîncearcă.')
     } finally {

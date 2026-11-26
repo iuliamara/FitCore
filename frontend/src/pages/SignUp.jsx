@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import axios from 'axios';
+import { signup } from '../../api';
 
 function SignUp({ onNavigate }) {
     // Stări pentru atributele clasei User și Client
@@ -24,30 +24,15 @@ function SignUp({ onNavigate }) {
             return;
         }
 
-        if (password.length < 6) {
-            setError('Parola trebuie să aibă cel puțin 6 caractere.');
+        if ([...password].length < 12 || new TextEncoder().encode(password).length > 72) {
+            setError('Parola trebuie să aibă minimum 12 caractere și maximum 72 de octeți UTF-8.');
             return;
         }
 
         setLoading(true);
 
         try {
-            // 2. Apel către Backend-ul Java (Port 8080)
-            // Obiectul trimis corespunde entităților User/Client din Java
-            const response = await axios.post('http://localhost:8081/api/auth/signup', {
-                nume: name,           // Mapat pe 'nume' din clasa User
-                email: email,         // Mapat pe 'email' din clasa User
-                parola: password,      // Mapat pe 'parola' din clasa User
-                rol: 'CLIENT',        // Discriminator pentru tabelul users
-                greutate: 0,          // Atribut specific clasei Client
-                inaltime: 0,          // Atribut specific clasei Client
-                obiectiv: 'tonifiere' // Valoare implicită pentru starea obiectului
-            });
-
-            // 3. Persistarea sesiunii locale
-            // Salvăm obiectul returnat (care conține și ID-ul generat de DB)
-            localStorage.setItem('user', JSON.stringify(response.data));
-            
+            await signup({ nume: name, email, password });
             setLoading(false);
             
             // 4. Navigare către pasul următor (UC-9: Completare profil)
@@ -56,7 +41,7 @@ function SignUp({ onNavigate }) {
         } catch (err) {
             setLoading(false);
             // Afișăm eroarea primită de la Spring Boot (ex: "Email deja utilizat")
-            setError(err.response?.data || 'Eroare la conexiunea cu serverul FitCore.');
+            setError(err.response?.status === 409 ? 'Emailul nu este disponibil.' : 'Verifică datele și conexiunea cu serverul.');
         }
     };
 

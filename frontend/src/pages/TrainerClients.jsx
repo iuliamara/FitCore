@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../../api'
 import { useState, useEffect } from 'react'
 import Sidebar from '../components/Sidebar'
 import { getPendingRequests, getActiveClients, acceptRequest, rejectRequest } from '../../api'
@@ -8,7 +9,7 @@ function TrainerClients({ onNavigate }) {
   const [loading, setLoading] = useState(true)
 
   const fetchData = async () => {
-    const storedUser = JSON.parse(localStorage.getItem('user'))
+    const storedUser = getCurrentUser()
     if (!storedUser) return
 
     try {
@@ -33,7 +34,7 @@ function TrainerClients({ onNavigate }) {
       await acceptRequest(colaborareId)
       setPendingRequests(prev => prev.filter(r => r.id !== colaborareId))
       // Refetch active clients
-      const storedUser = JSON.parse(localStorage.getItem('user'))
+      const storedUser = getCurrentUser()
       const activeRes = await getActiveClients(storedUser.id)
       setActiveClients(activeRes.data || [])
     } catch (error) {
