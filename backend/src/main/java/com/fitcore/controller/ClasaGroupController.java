@@ -1,53 +1,27 @@
 package com.fitcore.controller;
 
-import com.fitcore.model.ClasaGroup;
+import com.fitcore.dto.business.*;
 import com.fitcore.service.ClasaGroupService;
-import org.springframework.beans.factory.annotation.Autowired;
+import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
-import com.fitcore.security.ResourceAccess;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.access.AccessDeniedException;
 
 @RestController
 @RequestMapping("/api/clase")
 public class ClasaGroupController {
-    @Autowired private ResourceAccess access;
-
-    @Autowired
-    private ClasaGroupService clasaGroupService;
-
+    private final ClasaGroupService service;
+    public ClasaGroupController(ClasaGroupService service) { this.service = service; }
     @GetMapping
-    public List<ClasaGroup> getAllClases(@RequestParam(required = false) Long trainerId) {
-        if (trainerId != null) {
-            return clasaGroupService.getClasesByTrainer(trainerId);
-        }
-        return clasaGroupService.getAllClases();
+    public List<ClassResponse> list(@RequestParam(required = false) Long trainerId) {
+        return trainerId == null ? service.getAllClases() : service.getClasesByTrainer(trainerId);
     }
-
     @PostMapping
-    public ResponseEntity<ClasaGroup> createClasa(@RequestBody ClasaGroup clasa) {
-        if (clasa.getId() != null) throw new AccessDeniedException("Forbidden");
-        clasa.setTrainerId(access.actor(clasa.getTrainerId()));
-        ClasaGroup created = clasaGroupService.createClasa(clasa);
-        return ResponseEntity.ok(created);
-    }
-
+    public ClassResponse create(@RequestBody ClassRequest request) { return service.createClasa(request); }
     @PutMapping("/{id}")
-    @PreAuthorize("@access.trainingClass(#id)")
-    public ResponseEntity<ClasaGroup> updateClasa(@PathVariable("id") Long id, @RequestBody ClasaGroup details) {
-        if (details.getId() != null && !id.equals(details.getId())) throw new AccessDeniedException("Forbidden");
-        details.setTrainerId(access.actor(details.getTrainerId()));
-        ClasaGroup updated = clasaGroupService.updateClasa(id, details);
-        return ResponseEntity.ok(updated);
-    }
-
+    public ClassResponse update(@PathVariable Long id, @RequestBody ClassRequest request) { return service.updateClasa(id, request); }
     @DeleteMapping("/{id}")
-    @PreAuthorize("@access.trainingClass(#id)")
-    public ResponseEntity<?> deleteClasa(@PathVariable("id") Long id) {
-        clasaGroupService.deleteClasa(id);
+    public ResponseEntity<Void> delete(@PathVariable Long id, @RequestBody(required = false) BusinessRequest ignored) {
+        service.deleteClasa(id);
         return ResponseEntity.ok().build();
     }
 }

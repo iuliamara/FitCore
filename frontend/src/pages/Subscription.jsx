@@ -57,7 +57,6 @@ function Subscription({ onNavigate }) {
     try {
       // 3. Trimitem cererea de activare abonament către backend[cite: 8]
       const response = await axios.post(`/abonamente/activeaza`, {
-        clientId: storedUser.id,
         tipId: type.id
       })
 

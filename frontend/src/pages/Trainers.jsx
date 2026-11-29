@@ -1,4 +1,4 @@
-import { getCurrentUser } from '../../api'
+import { getCurrentUser, businessErrorMessage } from '../../api'
 import { useState, useEffect } from 'react'
 import Sidebar from '../components/Sidebar'
 import { getAntrenori, getAntrenorActiv, solicitaAntrenor, getPendingTrainerIds } from '../../api'
@@ -45,14 +45,14 @@ function Trainers({ onNavigate }) {
     if (!storedUser) return
 
     try {
-      await solicitaAntrenor(storedUser.id, trainer.id)
+      await solicitaAntrenor(trainer.id)
       // Reload pending trainer IDs din backend
       const pendingRes = await getPendingTrainerIds(storedUser.id)
       setPendingTrainerIds(pendingRes.data || [])
       setMessage(`Cerere trimisă cu succes către ${trainer.nume}!`)
     } catch (error) {
       console.error('Error:', error)
-      setMessage(error.response?.data || 'A apărut o eroare.')
+      setMessage(businessErrorMessage(error, 'A apărut o eroare.'))
     }
   }
 

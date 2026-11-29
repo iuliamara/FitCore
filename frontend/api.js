@@ -47,6 +47,15 @@ api.interceptors.response.use(response => response, async error => {
 });
 export default api;
 
+export const businessErrorMessage = (error, fallback) => ({
+    INVALID_REQUEST: 'Verifică datele introduse.',
+    ACCESS_DENIED: 'Nu ai permisiunea necesară pentru această acțiune.',
+    NOT_FOUND: 'Elementul selectat nu mai este disponibil.',
+    RESOURCE_CONFLICT: 'Acțiunea nu poate fi finalizată deoarece există date asociate.',
+    CLASS_FULL: 'Clasa este deja completă.',
+    RESERVATION_ALREADY_EXISTS: 'Ești deja înscris la această clasă.',
+}[error.response?.data?.error] || fallback);
+
 export const restoreSession = async () => {
     try { const response = await api.get('/auth/me'); setCurrentUser(response.data); }
     catch (error) { if (error.response?.status !== 401) throw error; }
@@ -88,8 +97,8 @@ export const getAntrenori = async () => {
     return await api.get(`${API_URL}/utilizatori/antrenori`);
 };
 
-export const solicitaAntrenor = async (clientId, trainerId) => {
-    return await api.post(`${API_URL}/colaborari/solicita`, { clientId, trainerId });
+export const solicitaAntrenor = async (trainerId) => {
+    return await api.post(`${API_URL}/colaborari/solicita`, { trainerId });
 };
 
 export const getAntrenorActiv = async (clientId) => {

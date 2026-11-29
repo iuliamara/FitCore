@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import axios from '../../api'
+import { businessErrorMessage } from '../../api'
 import Sidebar from '../components/Sidebar'
 
 function AdminSubscriptions({ onNavigate }) {
@@ -42,8 +43,7 @@ function AdminSubscriptions({ onNavigate }) {
         denumire: formData.denumire,
         pret: parseFloat(formData.pret),  // Convertește la Double
         durataZile: parseInt(formData.durataZile),  // Convertează la Integer
-        beneficii: formData.beneficii,
-        ...(editingId ? {} : { esteActiv: true })
+        beneficii: formData.beneficii
       };
 
       if (editingId) {
@@ -59,9 +59,7 @@ function AdminSubscriptions({ onNavigate }) {
       setFormData({ denumire: '', pret: '', durataZile: 30, beneficii: '' });
       fetchSubscriptions(); // Reîmprospătează lista
     } catch (error) {
-      const errorMsg = typeof error.response?.data === 'string' 
-        ? error.response?.data 
-        : error.response?.data?.message || JSON.stringify(error.response?.data) || error.message;
+      const errorMsg = businessErrorMessage(error, 'Nu s-a putut salva abonamentul.');
       console.error("Detalii eroare:", errorMsg);
       alert("Eroare: " + errorMsg);
     }

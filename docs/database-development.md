@@ -68,7 +68,7 @@ a demo seed ledger. Flyway creates flyway_schema_history and records versions,
 checksums and outcomes. Migrations run before JPA initializes. Hibernate validates
 the resulting mapped tables instead of altering them.
 
-Add V2__description.sql, V3__description.sql, etc. for later changes; never edit a
+Task 03 adds the Java V2 credential migration. Add V3 or later for new changes; never edit a
 migration already applied to a persistent database. Automatic baseline and Flyway
 clean are disabled. Migration errors fail startup. Stop other application
 instances before migrating a file: Flyway's SQLite integration does not support
@@ -206,10 +206,9 @@ npm.cmd ci
 npm.cmd run dev -- --port 5173 --strictPort
 ~~~
 
-Open http://localhost:5173. Keep the existing backend port 8081 for the frontend's
-current hardcoded API URL. Some administrative screens are still demonstrations,
-and the trainer dashboard has the previously audited storage-key defect; these
-are not corrected by providing valid database records.
+Open http://localhost:5173. Keep backend port 8081 for the existing same-origin
+Vite /api proxy. Task 03 corrected the trainer identity storage-key issue;
+some administrative screens still contain demonstration data.
 
 The limited runtime smoke test also confirmed that the existing trainer
 classes-today query returns zero while the general timetable contains today's
@@ -243,7 +242,7 @@ rollback, all repositories, JOINED entities, actual pooled foreign-key settings,
 invalid references/emails/numbers/roles, fixed-clock seeding, capacity/ownership
 consistency, seed rollback, restart preservation, legacy-name rejection and
 cross-profile protection. No test opens either real historical file. Test-only
-V2/V3 migration probes stay under src/test/resources and are not packaged.
+V90/V91 migration probes stay under src/test/resources and are not packaged.
 
 The optional Python standard-library inspector takes an explicit absolute path
 and prints only schema/counts/integrity summaries, never account records:

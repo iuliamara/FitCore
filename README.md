@@ -146,6 +146,9 @@ constraint decisions, and current security limitations. [.env.example](.env.exam
 is a reference template, not automatically loaded configuration. See
 [authentication and security](docs/security.md) for session/CSRF API contracts,
 role and ownership restrictions, BCrypt migration and local account recovery.
+Task 04 business contracts accept target IDs/editable fields only and return
+minimal DTOs; the complete endpoint and test matrices are in that document and
+[Task 04 verification](docs/task04-verification.md).
 Keep the development/demo server local; future HTTPS requirements are documented there.
 
 Record and compare both original database files before and after verification:

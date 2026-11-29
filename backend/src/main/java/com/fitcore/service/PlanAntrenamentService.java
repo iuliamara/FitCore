@@ -1,6 +1,8 @@
 package com.fitcore.service;
 
-import com.fitcore.dto.ExercitiuRequest;
+import com.fitcore.security.BusinessRequests;
+import com.fitcore.security.ResourceAccess;
+import org.springframework.transaction.annotation.Transactional;
 import com.fitcore.dto.PlanAntrenamentRequest;
 import com.fitcore.model.Antrenor;
 import com.fitcore.model.Client;
@@ -18,6 +20,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class PlanAntrenamentService {
+    @Autowired private ResourceAccess access;
+    @Autowired private BusinessRequests requests;
 
     @Autowired
     private PlanAntrenamentRepository planAntrenamentRepository;
@@ -31,22 +35,22 @@ public class PlanAntrenamentService {
     @Autowired
     private ColaborareRepository colaborareRepository;
 
+    @Transactional
     public PlanAntrenament createPlan(PlanAntrenamentRequest request) {
-        if (request.getExercitii() == null || request.getExercitii().isEmpty()) {
-            throw new RuntimeException("Trebuie adăugat cel puțin un exercițiu.");
-        }
+        Long trainerId = access.requireRole("ANTRENOR");
+        requests.validate(request);
 
         boolean hasActiveCollab = colaborareRepository
-                .existsByTrainerIdAndClientIdAndStatus(request.getTrainerId(), request.getClientId(), "accepted");
+                .existsByTrainerIdAndClientIdAndStatus(trainerId, request.getClientId(), "accepted");
         if (!hasActiveCollab) {
-            throw new RuntimeException("Trebuie să existe o colaborare activă între antrenor și client.");
+            throw ResourceAccess.denied();
         }
 
         Client client = clientRepository.findById(request.getClientId())
-                .orElseThrow(() -> new RuntimeException("Clientul nu a fost găsit."));
+                .orElseThrow(ResourceAccess::denied);
 
-        Antrenor trainer = antrenorService.getAntrenorById(request.getTrainerId())
-                .orElseThrow(() -> new RuntimeException("Antrenorul nu a fost găsit."));
+        Antrenor trainer = antrenorService.getAntrenorById(trainerId)
+                .orElseThrow(ResourceAccess::denied);
 
         PlanAntrenament plan = new PlanAntrenament();
         plan.setClient(client);
@@ -69,10 +73,12 @@ public class PlanAntrenamentService {
     }
 
     public List<PlanAntrenament> getPlansForTrainer(Long trainerId) {
+        access.requireOwn("ANTRENOR", trainerId);
         return planAntrenamentRepository.findByAntrenorId(trainerId);
     }
 
     public PlanAntrenament getActivePlanForClient(Long clientId) {
+        access.requireOwn("CLIENT", clientId);
         return planAntrenamentRepository.findFirstByClientIdAndStatusOrderByDataCreareDesc(clientId, "Activ")
                 .orElse(null);
     }

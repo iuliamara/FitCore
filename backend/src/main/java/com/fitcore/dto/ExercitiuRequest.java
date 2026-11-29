@@ -1,8 +1,15 @@
 package com.fitcore.dto;
+import com.fitcore.dto.business.BusinessRequest;
+import com.fitcore.dto.business.StrictScalars;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import jakarta.validation.constraints.*;
 
-public class ExercitiuRequest {
+public class ExercitiuRequest extends BusinessRequest {
+    @NotBlank @Size(max = 255) @JsonDeserialize(using = StrictScalars.Text.class)
     private String nume;
+    @NotNull @Positive @JsonDeserialize(using = StrictScalars.Count.class)
     private Integer serii;
+    @NotNull @Positive @JsonDeserialize(using = StrictScalars.Count.class)
     private Integer repetari;
 
     public String getNume() {

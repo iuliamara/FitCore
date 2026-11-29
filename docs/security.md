@@ -1,4 +1,4 @@
-# Authentication and account security (Task 03)
+# Authentication and authorization security (Tasks 03–04)
 
 FitCore uses Spring Security with server-side HTTP sessions. A database-loaded
 principal supplies the account ID and CLIENT, ANTRENOR or ADMIN authority.
@@ -11,8 +11,8 @@ issuance, browser token storage or token revocation machinery.
 Spring Boot 3.2.5 manages the added security, validation and security-test
 dependencies. SecurityConfiguration enumerates methods and paths, disables unused
 form/basic login, retains CSRF and security response headers, and denies every
-unmatched request. ResourceAccess and controller method checks enforce ownership
-before existing business methods execute. The maintenance sync endpoint is denied.
+unmatched request. ResourceAccess enforces role and ownership checks inside business services
+before reads/mutations, alongside the existing HTTP filter rules. The maintenance sync endpoint is denied.
 
 DatabaseUserDetailsService loads the normalized email from UserRepository. A
 DaoAuthenticationProvider verifies with PasswordEncoder.matches; there is no
@@ -32,7 +32,7 @@ User.parola, passwordEncoding and passwordResetRequired have JsonIgnore guards,
 inherited by role subtypes. Passwords are excluded from generated User toString
 and equality methods. Authentication/profile APIs return AccountResponse, not
 entities. Coaching, discovery and workout APIs already use selected response maps;
-membership/reservation entities retain the serialization guard for nested users.
+Task 04 membership/reservation DTOs omit nested users entirely.
 Regression tests recursively scan these representative responses. SQL bind logging
 stays off. Account error responses never echo submitted/rejected values or SQL.
 
@@ -158,37 +158,174 @@ feedback. The login role selector was removed. Trainer identity reads now use th
 same verified account instead of the obsolete userId storage key. Existing
 dashboards and business transitions remain in place; no Router/context redesign.
 
-## Role and ownership matrix
+## Task 04 authorization audit and endpoint matrix
 
-| Endpoint group | Permitted operations |
+The audit reviewed **35 explicit method/path application routes**: 34 controller
+mappings and the Security logout filter. There are four supported HTTP verbs:
+16 GET, 10 POST, 7 PUT and 2 DELETE routes. Framework /error mappings do not grant
+application access. HEAD/OPTIONS/PATCH, alternative methods and unmatched paths
+remain denied by the existing filter allowlist. All non-public operations require
+a valid server session; unsafe operations additionally require CSRF.
+
+F = existing SecurityFilterChain role/path rule. S = service check through
+ResourceAccess (Task 04); V = service Bean Validation through BusinessRequests
+after authorization. Every private ID must belong to the authenticated account,
+even when calling a service directly. C = existing strict account DTO validation.
+No role hierarchy or administrator bypass exists.
+
+| Method | Path (prefix /api) | Role / actor and target policy | Request → response | Enforcement |
+| --- | --- | --- | --- | --- |
+| GET | /auth/csrf | Public | None → token/headerName | F, Spring CSRF |
+| POST | /auth/signup | Public; new CLIENT forced by server | nume,email,password → safe account, 201/session | F,C,AuthService |
+| POST | /auth/login | Public; identity/role loaded from DB | email,password → safe account/session | F,C,provider |
+| GET | /auth/me | Authenticated; current principal ID | None → own safe account | F,AuthService.current/S |
+| PUT | /auth/update-profile | CLIENT; own principal ID | Editable fitness profile only → safe account | F,C,AuthService.updateProfile/S |
+| POST | /auth/logout | Public with valid CSRF; invalidate supplied session | None → 204 | F,Security logout filter |
+| GET | /abonamente/tipuri | Any authenticated role; offer catalog | None → OfferResponse[] | F,AbonamentService/S |
+| GET | /abonamente/client/{clientId}/activ | CLIENT; path ID must equal principal | None → MembershipResponse or 204 | F,AbonamentService/S |
+| POST | /abonamente/activeaza | CLIENT actor from principal; target public offer tipId | tipId → MembershipResponse | F,AbonamentService/S,V |
+| POST | /abonamente | ADMIN; new server-generated offer ID, active=true | OfferRequest → OfferResponse | F,AbonamentService/S,V |
+| PUT | /abonamente/{id} | ADMIN; target catalog offer | OfferRequest → OfferResponse, activation flag preserved | F,AbonamentService/S,V |
+| PUT | /abonamente/{id}/activeaza | ADMIN; target catalog offer | None/empty object → OfferResponse | F,AbonamentService/S |
+| PUT | /abonamente/{id}/arhiveaza | ADMIN; target catalog offer | None/empty object → OfferResponse | F,AbonamentService/S |
+| GET | /clase | Any authenticated role; shared timetable, optional positive trainerId filter | None → ClassResponse[] | F,ClasaGroupService/S,V |
+| POST | /clase | ANTRENOR actor from principal; new class owned by actor | ClassRequest → ClassResponse | F,ClasaGroupService/S,V |
+| PUT | /clase/{id} | ANTRENOR; existing class owner must equal principal | ClassRequest → ClassResponse; owner/counter not bindable | F,ClasaGroupService/S,V |
+| DELETE | /clase/{id} | ANTRENOR; existing class owner must equal principal | None/empty object → 200 | F,ClasaGroupService/S |
+| GET | /rezervari/user/{userId} | CLIENT; path ID must equal principal | None → ReservationResponse[] | F,RezervareService/S |
+| POST | /rezervari | CLIENT actor from principal; target timetable class | clasaId → ReservationResponse | F,RezervareService/S,V |
+| DELETE | /rezervari/{id} | CLIENT; reservation's client must equal principal | None/empty object → 200 | F,RezervareService/S |
+| POST | /admin/sync-antrenori | Denied to every role and direct service callers | No supported payload/response | F deny, existing controller denyAll, AntrenorService/S deny |
+| GET | /utilizatori/antrenori | Any authenticated role; public discovery fields only | None → id,nume,specializare[] | F,AntrenorService/S |
+| POST | /colaborari/solicita | CLIENT actor from principal; target discoverable trainerId | trainerId → id,message | F,ColaborareService/S,V |
+| GET | /colaborari/activ/{clientId} | CLIENT; own path ID | None → trainerId,numeAntrenor,specializare or null | F,ColaborareService/S |
+| GET | /colaborari/client/{clientId}/pending-trainers | CLIENT; own path ID | None → pending/accepted trainer IDs[] | F,ColaborareService/S |
+| GET | /colaborari/trainer/{trainerId}/pending | ANTRENOR; own path ID and own pending requests | None → id,clientId,clientName,clientGoal[] | F,ColaborareService/S |
+| GET | /colaborari/trainer/{trainerId}/accepted | ANTRENOR; own path ID and accepted clients | None → id,clientId,clientName,clientGoal[] | F,ColaborareService/S |
+| PUT | /colaborari/{colaborareId}/accept | ANTRENOR; request's trainer must equal principal | None/empty object → message | F,ColaborareService/S |
+| PUT | /colaborari/{colaborareId}/reject | ANTRENOR; request's trainer must equal principal | None/empty object → message | F,ColaborareService/S |
+| GET | /trainer/{trainerId}/dashboard-stats | ANTRENOR; own path ID | None → existing selected counts | F,ColaborareService + ClasaGroupService/S |
+| GET | /trainer/{trainerId}/upcoming-classes | ANTRENOR; own path ID | None → existing selected class summaries | F,ClasaGroupService/S |
+| GET | /trainer/{trainerId}/classes-today | ANTRENOR; own path ID | None → existing selected class summaries | F,ClasaGroupService/S |
+| POST | /plans | ANTRENOR actor from principal; target clientId must have accepted coaching with actor | clientId,tipPlan,exercitii → id,message | F,PlanAntrenamentService/S,V,transaction |
+| GET | /plans/trainer/{trainerId} | ANTRENOR; own path ID, own plans (including historical assignments) | None → existing selected plan summaries | F,PlanAntrenamentService/S |
+| GET | /plans/client/{clientId}/active | CLIENT; own path ID | None → existing selected plan/exercise details or message | F,PlanAntrenamentService/S |
+
+The Path column omits only the common leading **/api**, not any other prefix.
+Shared class filtering is timetable discovery, not access to a trainer's private
+dashboard. Pending-client goals are existing request context for the receiving
+trainer; no email, measurements or complete client profile is added. Reading an
+owned historic plan does not require a new active coaching relationship; creation
+continues to require an accepted relationship. No new trainer progress/profile
+access or administrator access to private accounts was introduced.
+
+### What changed in Task 04
+
+Task 03 already supplied the correct filter allowlist, roles, trusted principal,
+session/CSRF architecture, owner restrictions and password serialization guard.
+These protections remain. No remote cross-account privilege bypass was found in
+the audited Task 03 controllers. The actual remaining issues were broad entity/
+map binding, ignored protected input, unvalidated nested/typed input, unnecessary
+nested client data, inconsistent exception responses, and unguarded service entry
+points that another server caller could bypass. Offer entity binding could also
+turn a nominal create into an update using a supplied ID; the caller already had
+ADMIN offer-update rights, so this was a contract flaw rather than role escalation.
+
+ResourceAccess is now a small reusable identity/role/ownership policy. Services
+apply it before reads or writes, including direct Java calls. Controllers no
+longer perform a separate ownership lookup and then call an unguarded mutation.
+Mutation services load and authorize the same class/reservation/coaching object
+they use. Class/reservation/coaching owners have no reassignment API, so there is
+no demonstrated owner-transfer race in these operations; adding booking locks or
+rewriting lifecycle transactions would be unrelated work.
+
+Accepted coaching can change through existing requests. Plan creation alone now
+uses one transaction for the relationship authorization read and plan persistence.
+With SQLite WAL, a concurrent committed revocation makes a stale read snapshot
+unable to become a writer, failing closed without a new plan. This is a narrow
+authorization consistency boundary, not booking/concurrency or coaching lifecycle
+redesign. The real-database race test injects timing only at persistence: it does
+not mock identity, role or relationship authorization.
+
+### Business request boundaries
+
+BusinessRequest closes each DTO with a JsonAnySetter. Unrecognized protected
+actor/generated-ID/owner/lifecycle/relationship fields return 403 ACCESS_DENIED;
+ordinary unknown fields return 400 INVALID_REQUEST. Even a matching actor ID is
+unnecessary and rejected. A field legitimately declared as a target (trainerId
+for coaching, clientId for plans) remains allowed and validated.
+
+| Request | Allowed fields |
 | --- | --- |
-| Offer list, class timetable (including trainer filter), trainer discovery | Any authenticated role; discovery returns ID/name/specialization |
-| Offer creation/update/activation/archive | ADMIN only |
-| Membership read/activation | CLIENT, own client ID; mutation actor derived from principal; conflicting claims rejected |
-| Reservation list/create/cancel | CLIENT, own client/list/reservation; creation actor derived from principal |
-| Coaching request/current/pending-trainer IDs | CLIENT, own account; requested trainer remains a target, not actor |
-| Trainer coaching lists/dashboard/upcoming/today | ANTRENOR, own trainer ID |
-| Coaching accept/reject | ANTRENOR who owns that coaching request |
-| Class creation/update/delete | ANTRENOR, own trainer/class; cannot create with supplied existing class ID or transfer ownership |
-| Plan creation/list | ANTRENOR, own trainer ID; existing service also requires accepted coaching for target client |
-| Active client plan | CLIENT, own client ID |
-| POST /api/admin/sync-antrenori | Denied to everyone, including ADMIN; unsafe legacy repair routine is not an application workflow |
-| Every unmatched path/method | Denied |
+| MembershipActivationRequest | tipId: positive integer |
+| ReservationRequest | clasaId: positive integer |
+| CoachingRequest | trainerId: positive integer target |
+| OfferRequest (create/update) | denumire: nonblank <=255; pret: finite number >=0; durataZile: positive integer; optional beneficii <=255 |
+| ClassRequest (create/update) | tip: nonblank <=255; dataOra: ISO local datetime string; capacitateMaxima: positive integer |
+| PlanAntrenamentRequest | positive clientId target; nonblank tipPlan <=255; nonempty exercitii, each nonnull and validated |
+| ExercitiuRequest | nonblank nume <=255; positive integer serii/repetari |
+| Decisions, archive/reactivate, deletes | No body or empty object; no fields |
 
-An administrator has no implicit access to private member/trainer resources.
-Unknown/not-owned resource IDs both fail ownership checks. Application identity
-cannot be supplied in profile JSON; actor claims in older business requests are
-validated and then replaced with the principal ID. Service business algorithms
-were not redesigned.
+Scalar deserializers reject coerced numeric strings, fractional/overflowing IDs
+or counts, non-string text/date input, invalid local datetimes and non-finite
+prices. Existing zero-price offers, past class dates and arbitrary existing goal/
+plan/class text remain allowed; no new eligibility/scheduling policy was added.
+Validation occurs explicitly in services after role/ownership checks. This keeps
+an invalid body from turning a private-resource denial into a controller-only
+validation outcome, and protects non-HTTP callers too.
 
-Task 04 remains responsible for deeper domain policy, state-transition rules,
-transactional ownership enforcement if resources become transferable, and any
-new cross-role capabilities. Existing booking races/membership eligibility,
-flag-based expiration, class capacity updates, coaching replay/multiple requests,
-multiple active plans, trainer today's-class date conversion and mock admin
-dashboard/users/report/notification data remain outside this task. Every current
-endpoint already has authentication plus its baseline role/ownership restriction
-or explicit denial; deferral is not an anonymous/cross-account access allowance.
+Business routes reject unsupported query parameters. The only query contract is
+one positive trainerId on GET /api/clase. Membership activation no longer supports
+query parameters, actor IDs or the old tipAbonamentId alias. Decisions and deletes
+do not silently ignore overposted JSON. Malformed numeric path/query IDs return
+400; valid numeric missing/not-owned private resource IDs both return the same
+403 without confirming existence.
+
+### Business response boundaries and errors
+
+OfferResponse and ClassResponse explicitly retain only their existing UI fields.
+MembershipResponse exposes id, tip (OfferResponse), dataActivare, dataExpirare and
+esteActiv. ReservationResponse exposes id, clasa (ClassResponse) and status.
+Neither embeds a Client/User, email, measurements, role or unrelated relationships.
+The existing narrow discovery/coaching/workout/dashboard maps were already
+appropriate and are retained. Account responses and inherited credential JsonIgnore
+guards remain unchanged as defense in depth.
+
+BusinessExceptionHandler is scoped to the five business controllers. It returns
+only an error code: malformed JSON/validation/unknown ordinary fields or IDs →400
+INVALID_REQUEST; protected fields/role/ownership/relationship failures →403
+ACCESS_DENIED; absent public catalog targets →404 NOT_FOUND; constraint conflicts
+→409 RESOURCE_CONFLICT; unsupported media →415 INVALID_CONTENT_TYPE. Existing
+booking failures use 400 RESERVATION_ALREADY_EXISTS or CLASS_FULL. Unexpected
+infrastructure failures return 500 INTERNAL_ERROR, never exception text. SQLite
+primary constraint code 19 is recognized even when Hibernate wraps an FK failure
+as JpaSystemException. A stale-authorization write failure remains a safe generic
+server error and requires a fresh request; automatic retries are not introduced.
+
+Task 03 authentication errors and filter CSRF_INVALID/UNAUTHENTICATED errors are
+unchanged. The shared Axios client's cookie, CSRF, refresh and logout behavior is
+unchanged. Its affected consumers now send targets/editable fields only;
+Schedule/Trainers also consume the safe business error object as text.
+
+### Test coverage and deferred behavior
+
+AuthenticationIntegrationTest retains all 34 cases and assertions; only its
+positive offer fixture drops the now-protected esteActiv property.
+CredentialMigrationTest's five cases and all 20 database cases remain unchanged.
+AuthorizationContractTest adds overposting/nested/type/query checks, remaining
+cross-role reads, private existence masking, direct-service guards, safe/minimal
+responses, business CSRF/method denial and successful member/coaching/plan flows.
+Its separate-connection race case verifies revocation between authorization and
+save cannot create a plan. See [Task 04 verification](task04-verification.md) for
+the endpoint-group coverage matrix, actual counts, commands and browser evidence.
+
+Deferred defects remain: booking concurrency/eligibility and cancellation policy,
+flag-only expiration, membership activation lifecycle, existing class capacity
+update algorithm, coaching replay/deduplication/atomic transitions, multiple active
+plans/date ties, today's-class integer-date conversion, hardcoded trainer greeting/
+plan count and mock administrator data. None was silently fixed. No payment,
+catalog, progress, logging, admin-account-management or future product feature
+was implemented.
 
 ## Run and verify
 

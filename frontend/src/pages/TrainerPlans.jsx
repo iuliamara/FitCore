@@ -1,4 +1,4 @@
-import { getCurrentUser } from '../../api'
+import { getCurrentUser, businessErrorMessage } from '../../api'
 import { useEffect, useState } from 'react';
 import { createTrainingPlan, getActiveClients, getTrainerPlans } from '../../api';
 
@@ -73,7 +73,6 @@ function TrainerPlans({ onNavigate }) {
     try {
       await createTrainingPlan({
         clientId: Number(selectedClientId),
-        trainerId: Number(trainerId),
         tipPlan,
         exercitii: validExercises.map((ex) => ({
           nume: ex.nume,
@@ -85,7 +84,7 @@ function TrainerPlans({ onNavigate }) {
       setExercitii([{ nume: '', serii: '', repetari: '' }]);
       loadPlans(trainerId);
     } catch (err) {
-      setError(err?.response?.data?.error || 'A apărut o eroare la salvare.');
+      setError(businessErrorMessage(err, 'A apărut o eroare la salvare.'));
     }
   };
 

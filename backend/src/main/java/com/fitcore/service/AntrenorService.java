@@ -1,6 +1,7 @@
 package com.fitcore.service;
 
 import com.fitcore.model.Antrenor;
+import com.fitcore.security.ResourceAccess;
 import com.fitcore.model.User;
 import com.fitcore.repository.AntrenorRepository;
 import com.fitcore.repository.UserRepository;
@@ -13,6 +14,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class AntrenorService {
+    @Autowired private ResourceAccess access;
 
     @Autowired
     private AntrenorRepository antrenorRepository;
@@ -21,16 +23,19 @@ public class AntrenorService {
     private UserRepository userRepository;
 
     public List<Antrenor> getAllAntrenori() {
+        access.currentId();
         // Load all users with ANTRENOR role from antrenori table only (JOINED inheritance)
         // This avoids creating duplicate entries
         return antrenorRepository.findAll();
     }
 
-    public Optional<Antrenor> getAntrenorById(Long id) {
+    Optional<Antrenor> getAntrenorById(Long id) {
+        access.currentId();
         return antrenorRepository.findById(id);
     }
 
     public Antrenor getOrCreateAntrenorById(Long id) {
+        access.requireOwn("ANTRENOR", id);
         // Try to get from antrenori table first (JOINED inheritance)
         Optional<Antrenor> existing = antrenorRepository.findById(id);
         if (existing.isPresent()) {
@@ -47,6 +52,7 @@ public class AntrenorService {
     }
 
     public void syncAntrenoriTable() {
+        access.deny();
         // Find all users with role ANTRENOR that don't have entries in antrenori table
         List<User> antrenoriUsers = userRepository.findByRol("ANTRENOR");
         List<Long> antrenoriIds = antrenorRepository.findAll().stream()

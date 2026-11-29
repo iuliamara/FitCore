@@ -1,116 +1,79 @@
 package com.fitcore.service;
 
+import com.fitcore.dto.business.*;
 import com.fitcore.model.TipAbonament;
 import com.fitcore.model.AbonamentClient;
-import com.fitcore.model.Client;
-import com.fitcore.repository.ClientRepository;
-import com.fitcore.repository.TipAbonamentRepository;
-import com.fitcore.repository.AbonamentClientRepository;
+import com.fitcore.repository.*;
+import com.fitcore.security.BusinessRequests;
+import com.fitcore.security.ResourceAccess;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
 import java.time.LocalDate;
 import java.util.List;
 
 @Service
 public class AbonamentService {
+    @Autowired private TipAbonamentRepository tipAbonamentRepository;
+    @Autowired private AbonamentClientRepository abonamentClientRepository;
+    @Autowired private ClientRepository clientRepository;
+    @Autowired private ResourceAccess access;
+    @Autowired private BusinessRequests requests;
 
-    @Autowired
-    private TipAbonamentRepository tipAbonamentRepository;
-
-    @Autowired
-    private AbonamentClientRepository abonamentClientRepository;
-
-    @Autowired
-    private ClientRepository clientRepository;
-
-    // 1. Returnează toate tipurile de abonament (pentru a le afișa în prețuri)
-    public List<TipAbonament> getAllTipuri() {
-        return tipAbonamentRepository.findAll();
+    public List<OfferResponse> getAllTipuri() {
+        access.currentId();
+        return tipAbonamentRepository.findAll().stream().map(OfferResponse::from).toList();
     }
-
-    // 2. Activează un abonament pentru un client
-     public AbonamentClient activeazaAbonament(Long clientId, Long tipAbonamentId) {
-        // 1. Găsim obiectele întregi (nu doar ID-urile)
-        Client c = clientRepository.findById(clientId).orElseThrow();
-        TipAbonament t = tipAbonamentRepository.findById(tipAbonamentId).orElseThrow();
-
-        // 2. Dezactivăm toate abonamentele active ale clientului
-        List<AbonamentClient> abonamenteActive = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
-        for (AbonamentClient abonament : abonamenteActive) {
-            abonament.setEsteActiv(false);
-            abonamentClientRepository.save(abonament);
+    public MembershipResponse activeazaAbonament(MembershipActivationRequest request) {
+        Long clientId = access.requireRole("CLIENT");
+        requests.validate(request);
+        var client = clientRepository.findById(clientId).orElseThrow(ResourceAccess::denied);
+        var offer = tipAbonamentRepository.findById(request.getTipId()).orElseThrow(TargetNotFoundException::new);
+        // Existing activation algorithm; lifecycle/eligibility changes are outside this task.
+        var active = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
+        for (var membership : active) {
+            membership.setEsteActiv(false);
+            abonamentClientRepository.save(membership);
         }
-
-        // 3. Creăm noul abonament activ
-        AbonamentClient nou = new AbonamentClient();
-        nou.setClient(c); // Mapare obiectuală
-        nou.setTip(t);    // Mapare obiectuală
-        nou.setDataActivare(LocalDate.now());
-        nou.setDataExpirare(LocalDate.now().plusDays(t.getDurataZile()));
-        nou.setEsteActiv(true);
-
-        return abonamentClientRepository.save(nou);
+        var membership = new AbonamentClient();
+        membership.setClient(client); membership.setTip(offer);
+        membership.setDataActivare(LocalDate.now());
+        membership.setDataExpirare(LocalDate.now().plusDays(offer.getDurataZile()));
+        membership.setEsteActiv(true);
+        return MembershipResponse.from(abonamentClientRepository.save(membership));
     }
-    // 3. Verifică abonamentul activ al unui client
-    public List<AbonamentClient> getAbonamenteClient(Long clientId) {
-        return abonamentClientRepository.findByClientId(clientId);
+    public List<MembershipResponse> getAbonamenteClient(Long clientId) {
+        access.requireOwn("CLIENT", clientId);
+        return abonamentClientRepository.findByClientId(clientId).stream().map(MembershipResponse::from).toList();
     }
-
-    // 4. Returnează abonamentul activ al unui client (cel mai recent activ)
-    public AbonamentClient getAbonamentActiv(Long clientId) {
-        List<AbonamentClient> abonamente = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
-        return abonamente.isEmpty() ? null : abonamente.get(0);
+    public MembershipResponse getAbonamentActiv(Long clientId) {
+        access.requireOwn("CLIENT", clientId);
+        var memberships = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
+        return memberships.isEmpty() ? null : MembershipResponse.from(memberships.get(0));
     }
-
-    public TipAbonament updateTipAbonament(Long id, TipAbonament details) {
-        return tipAbonamentRepository.findById(id)
-            .map(tip -> {
-                tip.setDenumire(details.getDenumire());
-                tip.setPret(details.getPret());
-                tip.setDurataZile(details.getDurataZile());
-                tip.setBeneficii(details.getBeneficii());
-                if (details.getEsteActiv() != null) {
-                    tip.setEsteActiv(details.getEsteActiv());
-                }
-                return tipAbonamentRepository.save(tip);
-            })
-            .orElseThrow(() -> new RuntimeException("Tipul de abonament nu a fost găsit cu id-ul: " + id));
+    public OfferResponse updateTipAbonament(Long id, OfferRequest request) {
+        access.requireRole("ADMIN");
+        requests.id(id); requests.validate(request);
+        var offer = tipAbonamentRepository.findById(id).orElseThrow(TargetNotFoundException::new);
+        edit(offer, request);
+        return OfferResponse.from(tipAbonamentRepository.save(offer));
     }
-
-    public TipAbonament addTipAbonament(TipAbonament tip) {
-        if (tip.getDenumire() == null || tip.getDenumire().isEmpty()) {
-            throw new RuntimeException("Denumirea este obligatorie!");
-        }
-        if (tip.getPret() == null || tip.getPret() < 0) {
-            throw new RuntimeException("Prețul trebuie să fie valid și pozitiv!");
-        }
-        if (tip.getDurataZile() == null || tip.getDurataZile() <= 0) {
-            throw new RuntimeException("Durata trebuie să fie un număr pozitiv!");
-        }
-        if (tip.getEsteActiv() == null) {
-            tip.setEsteActiv(true);
-        }
-        return tipAbonamentRepository.save(tip);
+    public OfferResponse addTipAbonament(OfferRequest request) {
+        access.requireRole("ADMIN");
+        requests.validate(request);
+        var offer = new TipAbonament();
+        edit(offer, request); offer.setEsteActiv(true);
+        return OfferResponse.from(tipAbonamentRepository.save(offer));
     }
-
-    public TipAbonament activeazaTip(Long id) {
-        return tipAbonamentRepository.findById(id)
-            .map(tip -> {
-                tip.setEsteActiv(true);
-                return tipAbonamentRepository.save(tip);
-            })
-            .orElseThrow(() -> new RuntimeException("Tipul de abonament nu a fost găsit!"));
+    private void edit(TipAbonament offer, OfferRequest request) {
+        offer.setDenumire(request.getDenumire()); offer.setPret(request.getPret());
+        offer.setDurataZile(request.getDurataZile()); offer.setBeneficii(request.getBeneficii());
     }
-
-    public TipAbonament arhiveazaTip(Long id) {
-    return tipAbonamentRepository.findById(id)
-        .map(tip -> {
-            tip.setEsteActiv(false); // Aceasta este "arhivarea"
-            return tipAbonamentRepository.save(tip);
-        })
-        .orElseThrow(() -> new RuntimeException("Tipul de abonament nu a fost găsit!"));
-}
-
-   
+    public OfferResponse activeazaTip(Long id) { return setActive(id, true); }
+    public OfferResponse arhiveazaTip(Long id) { return setActive(id, false); }
+    private OfferResponse setActive(Long id, boolean active) {
+        access.requireRole("ADMIN"); requests.id(id);
+        var offer = tipAbonamentRepository.findById(id).orElseThrow(TargetNotFoundException::new);
+        offer.setEsteActiv(active);
+        return OfferResponse.from(tipAbonamentRepository.save(offer));
+    }
 }

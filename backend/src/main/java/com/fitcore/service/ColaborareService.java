@@ -1,6 +1,9 @@
 package com.fitcore.service;
 
 import com.fitcore.model.Antrenor;
+import com.fitcore.dto.business.CoachingRequest;
+import com.fitcore.security.BusinessRequests;
+import com.fitcore.security.ResourceAccess;
 import com.fitcore.model.Client;
 import com.fitcore.model.Colaborare;
 import com.fitcore.repository.ColaborareRepository;
@@ -16,6 +19,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class ColaborareService {
+    @Autowired private ResourceAccess access;
+    @Autowired private BusinessRequests requests;
 
     @Autowired
     private ColaborareRepository colaborareRepository;
@@ -27,17 +32,21 @@ public class ColaborareService {
     private AntrenorService antrenorService;
 
     public List<Antrenor> getAllAntrenori() {
+        access.currentId();
         return antrenorService.getAllAntrenori();
     }
 
-    public Colaborare requestTrainer(Long clientId, Long trainerId) {
+    public Colaborare requestTrainer(CoachingRequest request) {
+        Long clientId = access.requireRole("CLIENT");
+        requests.validate(request);
+        Long trainerId = request.getTrainerId();
         // Nu mai anulam colaborările anterioare aici - doar când antrenorul acceptă
 
         Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException("Clientul nu a fost găsit."));
+                .orElseThrow(ResourceAccess::denied);
 
         Antrenor trainer = antrenorService.getAntrenorById(trainerId)
-                .orElseThrow(() -> new RuntimeException("Antrenorul nu a fost găsit."));
+                .orElseThrow(TargetNotFoundException::new);
 
         Colaborare colaborare = new Colaborare();
         colaborare.setClient(client);
@@ -47,20 +56,25 @@ public class ColaborareService {
     }
 
     public Optional<Colaborare> getActiveColaborare(Long clientId) {
+        access.requireOwn("CLIENT", clientId);
         return colaborareRepository.findFirstByClientIdAndStatusOrderByCreatedAtDesc(clientId, "accepted");
     }
 
     public List<Colaborare> getPendingRequests(Long trainerId) {
+        access.requireOwn("ANTRENOR", trainerId);
         return colaborareRepository.findByTrainerIdAndStatus(trainerId, "pending");
     }
 
     public List<Colaborare> getActiveClients(Long trainerId) {
+        access.requireOwn("ANTRENOR", trainerId);
         return colaborareRepository.findByTrainerIdAndStatus(trainerId, "accepted");
     }
 
     public void acceptRequest(Long colaborareId) {
+        access.requireRole("ANTRENOR");
         Colaborare colaborare = colaborareRepository.findById(colaborareId)
-                .orElseThrow(() -> new RuntimeException("Colaborarea nu a fost găsită."));
+                .orElseThrow(ResourceAccess::denied);
+        access.requireOwn("ANTRENOR", colaborare.getTrainer().getId());
 
         // Anulam toate colaborările anterioare ale clientului (pending sau accepted)
         List<Colaborare> existingColaborari = colaborareRepository.findByClientIdAndStatusIn(colaborare.getClient().getId(), asList("pending", "accepted"));
@@ -76,12 +90,15 @@ public class ColaborareService {
     }
 
     public void rejectRequest(Long colaborareId) {
+        access.requireRole("ANTRENOR");
         Colaborare colaborare = colaborareRepository.findById(colaborareId)
-                .orElseThrow(() -> new RuntimeException("Colaborarea nu a fost găsită."));
+                .orElseThrow(ResourceAccess::denied);
+        access.requireOwn("ANTRENOR", colaborare.getTrainer().getId());
         colaborare.setStatus("rejected");
         colaborareRepository.save(colaborare);
     }
     public List<Long> getPendingAndAcceptedTrainerIds(Long clientId) {
+        access.requireOwn("CLIENT", clientId);
         List<Colaborare> colaborari = colaborareRepository.findByClientIdAndStatusIn(clientId, asList("pending", "accepted"));
         return colaborari.stream()
                 .filter(c -> c.getTrainer() != null)
@@ -89,10 +106,12 @@ public class ColaborareService {
                 .collect(Collectors.toList());
     }
     public long getActiveClientsCount(Long trainerId) {
+        access.requireOwn("ANTRENOR", trainerId);
         return colaborareRepository.findByTrainerIdAndStatus(trainerId, "accepted").size();
     }
 
     public long getPendingRequestsCount(Long trainerId) {
+        access.requireOwn("ANTRENOR", trainerId);
         return colaborareRepository.findByTrainerIdAndStatus(trainerId, "pending").size();
     }
 }

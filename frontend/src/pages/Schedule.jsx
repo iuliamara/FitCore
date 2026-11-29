@@ -1,4 +1,4 @@
-import { getCurrentUser } from '../../api'
+import { getCurrentUser, businessErrorMessage } from '../../api'
 import { useState, useEffect } from 'react'
 import axios from '../../api'
 import Sidebar from '../components/Sidebar'
@@ -88,14 +88,13 @@ function Schedule({ onNavigate }) {
 
     try {
       await axios.post('/rezervari', {
-        utilizatorId: storedUser.id,
         clasaId: cls.id
       })
 
       setBookedIds(prev => [...prev, cls.id])
       setMessage(`Rezervare confirmată la ${cls.tip} — ${new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}!`)
     } catch (error) {
-      const errorMsg = error.response?.data || 'Eroare la rezervare. Încearcă din nou.'
+      const errorMsg = businessErrorMessage(error, 'Eroare la rezervare. Încearcă din nou.')
       setMessage(errorMsg)
     } finally {
       setLoadingId(null)

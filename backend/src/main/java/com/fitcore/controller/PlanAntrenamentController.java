@@ -1,7 +1,6 @@
 package com.fitcore.controller;
 
 import com.fitcore.dto.PlanAntrenamentRequest;
-import com.fitcore.model.Exercitiu;
 import com.fitcore.model.PlanAntrenament;
 import com.fitcore.service.PlanAntrenamentService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,30 +11,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import com.fitcore.security.ResourceAccess;
-import org.springframework.security.access.prepost.PreAuthorize;
+
+
 
 @RestController
 @RequestMapping("/api/plans")
 public class PlanAntrenamentController {
-    @Autowired private ResourceAccess access;
 
     @Autowired
     private PlanAntrenamentService planAntrenamentService;
 
     @PostMapping
     public ResponseEntity<?> createPlan(@RequestBody PlanAntrenamentRequest request) {
-        request.setTrainerId(access.actor(request.getTrainerId()));
-        try {
-            PlanAntrenament plan = planAntrenamentService.createPlan(request);
-            return ResponseEntity.ok(Map.of("id", plan.getId(), "message", "Planul a fost creat cu succes."));
-        } catch (RuntimeException ex) {
-            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
-        }
+        var plan = planAntrenamentService.createPlan(request);
+        return ResponseEntity.ok(Map.of("id", plan.getId(), "message", "Planul a fost creat cu succes."));
     }
 
     @GetMapping("/trainer/{trainerId}")
-    @PreAuthorize("@access.own(#trainerId)")
     public ResponseEntity<List<Map<String, Object>>> getPlansForTrainer(@PathVariable Long trainerId) {
         List<Map<String, Object>> result = planAntrenamentService.getPlansForTrainer(trainerId).stream().map(plan -> {
             Map<String, Object> dto = new HashMap<>();
@@ -52,7 +44,6 @@ public class PlanAntrenamentController {
     }
 
     @GetMapping("/client/{clientId}/active")
-    @PreAuthorize("@access.own(#clientId)")
     public ResponseEntity<?> getActivePlanForClient(@PathVariable Long clientId) {
         PlanAntrenament plan = planAntrenamentService.getActivePlanForClient(clientId);
         if (plan == null) {

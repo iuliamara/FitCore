@@ -62,8 +62,7 @@ function TrainerClasses({ onNavigate }) {
       await axios.post('/clase', {
         tip: form.tip,
         capacitateMaxima: Number(form.capacitateMaxima),
-        dataOra,
-        trainerId: trainerId
+        dataOra
       })
 
       await fetchClasses()
