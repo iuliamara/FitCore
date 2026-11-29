@@ -1,21 +1,6 @@
-function AdminNotifications({ onNavigate }) {
+function AdminNotifications() {
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item" onClick={() => onNavigate('admin-dashboard')}>Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-users')}>Utilizatori</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-subscriptions')}>Abonamente</button>
-          <button className="nav-item active">Notificări</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-reports')}>Rapoarte</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Configurare notificări</h2>
           <p className="subtitle">Setează alertele automate trimise clienților.</p>
@@ -34,13 +19,13 @@ function AdminNotifications({ onNavigate }) {
           </div>
           <div className="form-grid" style={{ marginTop: '16px' }}>
             <div className="form-group">
-              <label>Cu câte zile înainte</label>
-              <input type="number" defaultValue="3" />
+              <label htmlFor="adminnotifications-field-1">Cu câte zile înainte</label>
+              <input id="adminnotifications-field-1" type="number" defaultValue="3" />
             </div>
           </div>
           <div className="form-group">
-            <label>Mesaj notificare</label>
-            <textarea
+            <label htmlFor="adminnotifications-field-2">Mesaj notificare</label>
+            <textarea id="adminnotifications-field-2"
               defaultValue="Abonamentul tău expiră în {zile} zile. Reînnoiește-l acum pentru a continua accesul."
               style={{ width: '100%', height: '80px', padding: '10px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '13px', resize: 'vertical' }}
             />
@@ -67,8 +52,7 @@ function AdminNotifications({ onNavigate }) {
           ))}
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 

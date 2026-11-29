@@ -41,7 +41,7 @@ If npm is outside the supported range, select Node 24.21.0 first, then install t
 reference npm version with npm install --global npm@11.21.0. This was unnecessary
 on the verified local setup.
 
-## Frontend installation, lint and build
+## Frontend installation, tests, lint and build
 
 PowerShell examples use npm.cmd to avoid execution-policy restrictions on
 npm.ps1. On other shells, use npm with the same arguments.
@@ -52,6 +52,15 @@ npm.cmd ci
 
 # Lint authored JavaScript/JSX without automatic fixes.
 npm.cmd run lint
+
+# Run isolated frontend tests once (non-interactive).
+npm.cmd test
+
+# CI run with JUnit output in frontend/test-results/frontend.xml.
+npm.cmd run test:ci
+
+# Optional interactive frontend test watcher.
+npm.cmd run test:watch
 
 # Compile and bundle the frontend.
 npm.cmd run build
@@ -68,8 +77,18 @@ frontend/dist/. Vite proxies /api to the backend on 127.0.0.1:8081. ESLint exclu
 dependency directories, generated frontend/Java output, coverage, Gradle caches
 and bundled/local build tools.
 
-There is no frontend test runner or npm test script. Linting and bundling do not
-replace application behavior tests.
+Vitest and React Testing Library exercise the real authentication provider,
+router, layouts and API interceptors with controlled HTTP responses in jsdom.
+Frontend tests do not start the backend or access SQLite. Strict verification is
+npm.cmd run lint -- --max-warnings 0 --report-unused-disable-directives.
+
+The frontend uses browser-history routing with public, member, trainer and
+administrator URLs. One React authentication provider restores the server session
+before rendering protected content. One shared shell derives navigation from the
+server role. See [frontend architecture](docs/frontend-architecture.md) for every
+route, state/API boundaries, dependency compatibility and production SPA fallback
+requirements; [Task 05 verification](docs/task05-verification.md) records tests,
+browser workflows and database integrity evidence.
 
 ## Backend wrapper and build commands
 
@@ -157,12 +176,14 @@ Record and compare both original database files before and after verification:
 Get-FileHash -Algorithm SHA256 -LiteralPath 'fitcore.db', 'backend\fitcore.db'
 ~~~
 
-## Scope of lint cleanup
+## Scope of frontend architecture changes
 
-Line-scoped React set-state-in-effect exceptions retain existing initialization
-timing for asynchronous loaders and the server-verified, in-memory identity cache.
-Rules remain enabled project-wide. Task 03 adds secure authentication and resource
-access checks while preserving membership, booking, coaching and workout transitions.
+Task 05 removes obsolete page-switching callbacks, duplicate shells and the API
+module's account cache. Shared asynchronous loaders distinguish loading, empty
+and failed requests. All original pages remain in place, with existing business
+transitions preserved. The authored frontend has no ESLint suppression directives;
+rules remain enabled project-wide. Existing mock administrator pages are clearly
+labelled, and backend authorization remains authoritative.
 
 ## Local files and Git
 
@@ -178,3 +199,6 @@ No changes were committed or pushed.
 
 Task 02 found an existing Git repository at the project root. It did not initialize
 a repository, commit changes or push anything.
+
+Task 05 also found the existing repository at C:\ISS\gym-app, with a clean initial
+working tree. It did not initialize a repository, commit or push changes.

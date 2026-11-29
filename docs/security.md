@@ -148,15 +148,18 @@ dev/preview proxy /api to http://127.0.0.1:8081. Open the UI consistently at
 directly from the browser. The browser sees one origin; controller CORS overrides
 were removed. No wildcard credentialed CORS is configured.
 
-App restores /me before rendering protected pages. Account state lives in module
-memory, populated by server responses. Legacy localStorage user/userId entries
-are removed on load; no account, password, hash or session ID is persisted there.
-Role-specific navigation uses the server role, while backend filters remain the
-authority. All duplicated logout buttons call the same App navigation handler,
-which performs server logout. 401 clears stale UI identity; 403 presents permission
-feedback. The login role selector was removed. Trainer identity reads now use the
-same verified account instead of the obsolete userId storage key. Existing
-dashboards and business transitions remain in place; no Router/context redesign.
+AuthProvider restores /me before protected routes render and is the sole owner of
+the in-memory account. Legacy user/userId entries are removed from localStorage
+and sessionStorage; neither stores account evidence, passwords, hashes or session
+IDs. React Router guards and the shared sidebar use the server role; backend
+filters/services remain authoritative. The shared logout control performs server
+logout. Current-session 401 clears stale identity; ordinary 403 shows permission
+feedback while retaining the account. Network failures remain distinct from 401.
+The API module retains only CSRF and transport revision state, suppressing stale
+session errors; provider generations/serialization prevent late identity updates.
+No credentials or caller-controlled role selector were introduced. See
+[frontend architecture](frontend-architecture.md) for Task 05's routing, provider,
+cleanup and testing design. Existing business transitions remain unchanged.
 
 ## Task 04 authorization audit and endpoint matrix
 
@@ -322,8 +325,10 @@ the endpoint-group coverage matrix, actual counts, commands and browser evidence
 Deferred defects remain: booking concurrency/eligibility and cancellation policy,
 flag-only expiration, membership activation lifecycle, existing class capacity
 update algorithm, coaching replay/deduplication/atomic transitions, multiple active
-plans/date ties, today's-class integer-date conversion, hardcoded trainer greeting/
-plan count and mock administrator data. None was silently fixed. No payment,
+plans/date ties, today's-class integer-date conversion, backend hardcoded plan
+count and mock administrator data. Task 05 explicitly replaces the hardcoded
+frontend trainer greeting with the authenticated account, as required by its
+identity synchronization scope; those business defects remain unchanged. No payment,
 catalog, progress, logging, admin-account-management or future product feature
 was implemented.
 
@@ -334,6 +339,7 @@ From the project root:
 
 ~~~powershell
 npm.cmd ci
+npm.cmd run test:ci
 npm.cmd run lint -- --max-warnings 0 --report-unused-disable-directives
 npm.cmd run build
 .\backend\gradlew.bat -p backend compileJava --no-daemon --console=plain
@@ -343,9 +349,10 @@ npm.cmd run build
 .\backend\gradlew.bat -p backend test --tests 'com.fitcore.security.*' --no-daemon --console=plain
 ~~~
 
-No frontend unit-test runner exists. Tests use explicit temporary SQLite paths,
-including a real Spring Security/MockMvc filter chain; no historical database is
-a test target. Test fixture passwords are generated per process, never committed.
+Frontend tests use Vitest/React Testing Library with controlled HTTP responses and
+no database access. Backend tests use explicit temporary SQLite paths, including a
+real Spring Security/MockMvc filter chain; no historical database is a test target.
+Test fixture passwords are generated per process, never committed.
 The prior 20 database cases remain, adjusted for V2 and encoded fixtures. Test-only
 migration probes moved to V90/V91 to avoid colliding with the new real V2.
 

@@ -1,114 +1,59 @@
-import { getCurrentUser, setCurrentUser } from '../../api'
-import { useState, useEffect } from 'react'
-import axios from '../../api'
-import Sidebar from '../components/Sidebar'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback, useState } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function Subscription({ onNavigate }) {
-  const [subscriptionTypes, setSubscriptionTypes] = useState([])
-  const [currentSubscription, setCurrentSubscription] = useState(null)
-  const [loading, setLoading] = useState(true)
+function Subscription() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
+
   const [buying, setBuying] = useState(false)
-  const [message, setMessage] = useState('')
-
-  const API_URL = '/abonamente/tipuri'
-
-  useEffect(() => {
-    fetchData()
-  }, [])
-
-  const fetchData = async () => {
+  const load = useCallback(async signal => {
+    const [offers, membership] = await Promise.all([
+      api.get('/abonamente/tipuri', { signal }),
+      api.get('/abonamente/client/'+account.id+'/activ', { signal }),
+    ])
+    return { subscriptionTypes: offers.data, currentSubscription: membership.status === 204 ? null : membership.data }
+  }, [account.id])
+  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { subscriptionTypes: [], currentSubscription: null })
+  const { subscriptionTypes, currentSubscription } = data
+  const handleBuy = async type => {
+    setBuying(true); clearFeedback()
     try {
-      setLoading(true)
-      // 1. Preluăm tipurile de abonamente din backend-ul Java
-      const typesResponse = await axios.get(API_URL)
-      setSubscriptionTypes(typesResponse.data)
-
-      // 2. Preluăm user-ul din sesiunea verificată pentru a obține clientId
-      const storedUser = getCurrentUser()
-      if (storedUser && storedUser.id) {
-        try {
-          // 3. Verificăm dacă există un abonament activ în baza de date
-          const activeResponse = await axios.get(`/abonamente/client/${storedUser.id}/activ`)
-          if (activeResponse.status === 200) {
-            setCurrentSubscription(activeResponse.data)
-            // Actualizăm și sesiunea din memorie cu datele reale din baza de date
-            const updatedUser = { ...storedUser, abonamentActiv: activeResponse.data }
-            setCurrentUser(updatedUser)
-          } else {
-            setCurrentSubscription(null)
-          }
-        } catch {
-          // Dacă nu există abonament activ, setăm null
-          setCurrentSubscription(null)
-        }
-      }
-    } catch (error) {
-      console.error("Eroare la încărcarea datelor:", error)
-    } finally {
-      setLoading(false)
-    }
+      const response = await api.post('/abonamente/activeaza', { tipId: type.id })
+      updateData(previous => ({ ...previous, currentSubscription: response.data }))
+      showSuccess(`Abonament ${type.denumire} activat cu succes!`)
+    } catch (error) { showError(businessErrorMessage(error, 'Eroare la activarea abonamentului. Reîncearcă.')) }
+    finally { setBuying(false) }
   }
-
-  const handleBuy = async (type) => {
-    setBuying(true)
-    setMessage('')
-    const storedUser = getCurrentUser()
-
-    try {
-      // 3. Trimitem cererea de activare abonament către backend[cite: 8]
-      const response = await axios.post(`/abonamente/activeaza`, {
-        tipId: type.id
-      })
-
-      setCurrentSubscription(response.data)
-      setMessage(`Abonament ${type.denumire} activat cu succes!`)
-      
-      // Actualizăm și obiectul user din sesiunea verificată
-      const updatedUser = { ...storedUser, abonamentActiv: response.data }
-      setCurrentUser(updatedUser)
-    } catch {
-      setMessage('Eroare la activarea abonamentului. Reîncearcă.')
-    } finally {
-      setBuying(false)
-    }
-  }
-
   const formatDate = (dateStr) => {
     if (!dateStr) return '—'
     const d = new Date(dateStr)
     const MONTHS = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
     return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-      <Sidebar onNavigate={onNavigate} active="subscription" role="CLIENT"/>
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Abonamentul meu</h2>
           <p className="subtitle">Gestionează planul tău de acces la sală.</p>
         </div>
 
         {loading ? (
-          <div className="empty-state">Se încarcă planurile...</div>
+          <LoadingState>Se încarcă planurile...</LoadingState>
         ) : (
           <>
-            {message && (
-              <div style={{
-                background: message.includes('succes') ? '#e1f5ee' : '#fcebeb',
-                color: message.includes('succes') ? '#0f6e56' : '#a32d2d',
-                padding: '10px 14px', borderRadius: '8px', fontSize: '13px', marginBottom: '16px'
-              }}>
-                {message}
-              </div>
-            )}
+            <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
 
             <div className="card">
               <div className="card-header">
                 <h3>Plan curent</h3>
-                {currentSubscription 
-                  ? <span className="badge badge-active">Activ</span> 
+                {currentSubscription
+                  ? <span className="badge badge-active">Activ</span>
                   : <span className="badge badge-expired">Inactiv</span>}
               </div>
 
@@ -121,7 +66,7 @@ function Subscription({ onNavigate }) {
                   </div>
                 </div>
               ) : (
-                <div className="empty-state">Nu ai un abonament activ.</div>
+                <EmptyState>Nu ai un abonament activ.</EmptyState>
               )}
             </div>
 
@@ -152,8 +97,7 @@ function Subscription({ onNavigate }) {
             </div>
           </>
         )}
-      </div>
-    </div>
+      </>
   )
 }
 

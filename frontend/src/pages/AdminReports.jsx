@@ -1,21 +1,6 @@
-function AdminReports({ onNavigate }) {
+function AdminReports() {
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item" onClick={() => onNavigate('admin-dashboard')}>Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-users')}>Utilizatori</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-subscriptions')}>Abonamente</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-notifications')}>Notificări</button>
-          <button className="nav-item active">Rapoarte</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Rapoarte financiare</h2>
           <p className="subtitle">Vizualizează veniturile din vânzări de abonamente.</p>
@@ -27,12 +12,12 @@ function AdminReports({ onNavigate }) {
           </div>
           <div className="form-grid">
             <div className="form-group">
-              <label>Data de început</label>
-              <input type="date" defaultValue="2026-03-01" />
+              <label htmlFor="adminreports-field-1">Data de început</label>
+              <input id="adminreports-field-1" type="date" defaultValue="2026-03-01" />
             </div>
             <div className="form-group">
-              <label>Data de sfârșit</label>
-              <input type="date" defaultValue="2026-03-31" />
+              <label htmlFor="adminreports-field-2">Data de sfârșit</label>
+              <input id="adminreports-field-2" type="date" defaultValue="2026-03-31" />
             </div>
           </div>
           <button className="btn-primary" style={{ fontSize: '13px', padding: '7px 16px' }}>
@@ -84,8 +69,7 @@ function AdminReports({ onNavigate }) {
           ))}
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 

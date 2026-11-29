@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-ssr/
 coverage/
+test-results/
 .vite/
 .npm-cache/
 .eslintcache

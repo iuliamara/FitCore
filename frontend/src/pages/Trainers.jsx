@@ -1,90 +1,51 @@
-import { getCurrentUser, businessErrorMessage } from '../../api'
-import { useState, useEffect } from 'react'
-import Sidebar from '../components/Sidebar'
-import { getAntrenori, getAntrenorActiv, solicitaAntrenor, getPendingTrainerIds } from '../../api'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function Trainers({ onNavigate }) {
-  const [trainers, setTrainers] = useState([])
-  const [currentTrainer, setCurrentTrainer] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [message, setMessage] = useState('')
-  const [pendingTrainerIds, setPendingTrainerIds] = useState([])
+function Trainers() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  useEffect(() => {
-    fetchData()
-  }, [])
-
-  const fetchData = async () => {
+  const load = useCallback(async signal => {
+    const [trainers, current, pending] = await Promise.all([
+      api.get('/utilizatori/antrenori', { signal }),
+      api.get('/colaborari/activ/'+account.id, { signal }),
+      api.get('/colaborari/client/'+account.id+'/pending-trainers', { signal }),
+    ])
+    return { trainers: trainers.data, currentTrainer: current.data || null, pendingTrainerIds: pending.data || [] }
+  }, [account.id])
+  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { trainers: [], currentTrainer: null, pendingTrainerIds: [] })
+  const { trainers, currentTrainer, pendingTrainerIds } = data
+  const handleRequest = async trainer => {
+    clearFeedback()
     try {
-      setLoading(true)
-      const storedUser = getCurrentUser()
-      if (!storedUser) return
-
-      const trainersResponse = await getAntrenori()
-      setTrainers(trainersResponse.data)
-
-      const collabResponse = await getAntrenorActiv(storedUser.id)
-      if (collabResponse.data) {
-        setCurrentTrainer(collabResponse.data)
-      }
-
-      const pendingRes = await getPendingTrainerIds(storedUser.id)
-      if (pendingRes.data) {
-        setPendingTrainerIds(pendingRes.data)
-      }
-    } catch (error) {
-      console.error("Eroare la încărcarea datelor:", error)
-    } finally {
-      setLoading(false)
-    }
+      await api.post('/colaborari/solicita', { trainerId: trainer.id })
+      const pending = await api.get('/colaborari/client/'+account.id+'/pending-trainers')
+      updateData(previous => ({ ...previous, pendingTrainerIds: pending.data || [] }))
+      showSuccess(`Cerere trimisă cu succes către ${trainer.nume}!`)
+    } catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi trimisă.')) }
   }
-
-  const handleRequest = async (trainer) => {
-    setMessage('')
-    const storedUser = getCurrentUser()
-    if (!storedUser) return
-
-    try {
-      await solicitaAntrenor(trainer.id)
-      // Reload pending trainer IDs din backend
-      const pendingRes = await getPendingTrainerIds(storedUser.id)
-      setPendingTrainerIds(pendingRes.data || [])
-      setMessage(`Cerere trimisă cu succes către ${trainer.nume}!`)
-    } catch (error) {
-      console.error('Error:', error)
-      setMessage(businessErrorMessage(error, 'A apărut o eroare.'))
-    }
-  }
-
   const getInitials = (name) => {
     if (!name) return '??'
     return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-      {/* Sidebar setat pe rolul de CLIENT[cite: 9, 18] */}
-      <Sidebar onNavigate={onNavigate} active="trainers" role="CLIENT" />
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Echipa de antrenori</h2>
           <p className="subtitle">Solicită un antrenor personal pentru îndrumare dedicată.</p>
         </div>
 
         {loading ? (
-          <div className="empty-state">Se încarcă antrenorii...</div>
+          <LoadingState>Se încarcă antrenorii...</LoadingState>
         ) : (
           <>
-            {message && (
-              <div style={{
-                background: message.includes('succes') ? '#e1f5ee' : '#fcebeb',
-                color: message.includes('succes') ? '#0f6e56' : '#a32d2d',
-                padding: '10px 14px', borderRadius: '8px', fontSize: '13px', marginBottom: '16px'
-              }}>
-                {message}
-              </div>
-            )}
+            <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
 
             {/* Secțiune pentru antrenorul alocat deja[cite: 17] */}
             {currentTrainer && (
@@ -112,7 +73,7 @@ function Trainers({ onNavigate }) {
               </div>
 
               {trainers.length === 0 ? (
-                <div className="empty-state">Nu există antrenori înregistrați momentan.</div>
+                <EmptyState>Nu există antrenori înregistrați momentan.</EmptyState>
               ) : (
                 trainers.map(trainer => {
                   const isCurrent = currentTrainer?.trainerId === trainer.id
@@ -143,8 +104,7 @@ function Trainers({ onNavigate }) {
             </div>
           </>
         )}
-      </div>
-    </div>
+      </>
   )
 }
 

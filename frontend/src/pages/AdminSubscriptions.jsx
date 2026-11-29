@@ -1,116 +1,45 @@
-import { useState, useEffect } from 'react'
-import axios from '../../api'
-import { businessErrorMessage } from '../../api'
-import Sidebar from '../components/Sidebar'
+import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback, useState } from 'react'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function AdminSubscriptions({ onNavigate }) {
-  const [subscriptions, setSubscriptions] = useState([])
-  const [, setLoading] = useState(true)
+function AdminSubscriptions() {
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
+
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  
-  // Mapăm starea la variabilele din entitatea Java
-  const [formData, setFormData] = useState({
-    denumire: '',
-    pret: '',
-    durataZile: 30,
-    beneficii: ''
-  })
-
-  const API_BASE = '/abonamente'
-
-  useEffect(() => {
-    fetchSubscriptions()
-  }, [])
-
-  const fetchSubscriptions = async () => {
+  const [formData, setFormData] = useState({ denumire: '', pret: '', durataZile: 30, beneficii: '' })
+  const load = useCallback(async signal => (await api.get('/abonamente/tipuri', { signal })).data, [])
+  const { data: subscriptions, loading, error: loadError, reload } = useAsyncResource(load, [])
+  const handleSubmit = async event => {
+    event.preventDefault(); clearFeedback()
+    const request = { denumire: formData.denumire, pret: parseFloat(formData.pret), durataZile: parseInt(formData.durataZile), beneficii: formData.beneficii }
     try {
-      setLoading(true)
-      const response = await axios.get(`${API_BASE}/tipuri`)
-      setSubscriptions(response.data)
-    } catch (error) {
-      console.error('Eroare la încărcare:', error)
-    } finally {
-      setLoading(false)
-    }
+      if (editingId) await api.put('/abonamente/'+editingId, request)
+      else await api.post('/abonamente', request)
+      setEditingId(null); setShowForm(false)
+      setFormData({ denumire: '', pret: '', durataZile: 30, beneficii: '' })
+      showSuccess('Abonamentul a fost salvat.'); await reload()
+    } catch (error) { showError(businessErrorMessage(error, 'Nu s-a putut salva abonamentul.')) }
   }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      // Asigură tipuri corecte înainte de trimitere
-      const dataToSend = {
-        denumire: formData.denumire,
-        pret: parseFloat(formData.pret),  // Convertește la Double
-        durataZile: parseInt(formData.durataZile),  // Convertează la Integer
-        beneficii: formData.beneficii
-      };
-
-      if (editingId) {
-        // Corespunde cu @PutMapping("/{id}")
-        await axios.put(`${API_BASE}/${editingId}`, dataToSend);
-      } else {
-        // Corespunde cu @PostMapping (fără sufix)
-        await axios.post(API_BASE, dataToSend);
-      }
-      
-      setEditingId(null);
-      setShowForm(false);
-      setFormData({ denumire: '', pret: '', durataZile: 30, beneficii: '' });
-      fetchSubscriptions(); // Reîmprospătează lista
-    } catch (error) {
-      const errorMsg = businessErrorMessage(error, 'Nu s-a putut salva abonamentul.');
-      console.error("Detalii eroare:", errorMsg);
-      alert("Eroare: " + errorMsg);
-    }
-};
-
-  const startEdit = (sub) => {
-    setEditingId(sub.id)
-    setFormData({
-      denumire: sub.denumire,
-      pret: sub.pret,
-      durataZile: sub.durataZile,
-      beneficii: sub.beneficii || ''
-    })
-    setShowForm(true)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  const startEdit = sub => { setEditingId(sub.id); setFormData({ denumire: sub.denumire, pret: sub.pret, durataZile: sub.durataZile, beneficii: sub.beneficii || '' }); setShowForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const handleActivate = async id => {
+    clearFeedback()
+    try { await api.put('/abonamente/'+id+'/activeaza'); showSuccess('Abonamentul a fost activat.'); await reload() }
+    catch (error) { showError(businessErrorMessage(error, 'Abonamentul nu a putut fi activat.')) }
   }
-
-  const handleActivate = async (id) => {
-    try {
-      await axios.put(`${API_BASE}/${id}/activeaza`)
-      fetchSubscriptions()
-    } catch (error) {
-      alert('Eroare la activare: ' + error.message)
-    }
+  const handleArchive = async id => {
+    clearFeedback()
+    try { await api.put('/abonamente/'+id+'/arhiveaza'); showSuccess('Abonamentul a fost arhivat.'); await reload() }
+    catch (error) { showError(businessErrorMessage(error, 'Abonamentul nu a putut fi arhivat.')) }
   }
-
-  const handleArchive = async (id) => {
-    try {
-      await axios.put(`${API_BASE}/${id}/arhiveaza`)
-      fetchSubscriptions()
-    } catch (error) {
-      alert('Eroare la arhivare: ' + error.message)
-    }
-  }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  if (loading) return <LoadingState />
 
   return (
-    <div className="app-layout">
-      {/* Sidebar-ul adaptat */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item" onClick={() => onNavigate('admin-dashboard')}>Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-users')}>Utilizatori</button>
-          <button className="nav-item active">Abonamente</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-notifications')}>Notificări</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-reports')}>Rapoarte</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      <div className="main-content">
+    <>
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
         <div className="page-header">
           <h2>Gestionare abonamente</h2>
           <button className="btn-primary" onClick={() => {
@@ -127,38 +56,38 @@ function AdminSubscriptions({ onNavigate }) {
             <h3>{editingId ? 'Editează Abonament' : 'Abonament Nou'}</h3>
             <form onSubmit={handleSubmit} className="form-grid" style={{ marginTop: '15px' }}>
               <div className="form-group">
-                <label>Denumire</label>
-                <input 
-                  type="text" 
-                  required 
-                  value={formData.denumire} 
-                  onChange={e => setFormData({...formData, denumire: e.target.value})} 
+                <label htmlFor="adminsubscriptions-field-1">Denumire</label>
+                <input id="adminsubscriptions-field-1"
+                  type="text"
+                  required
+                  value={formData.denumire}
+                  onChange={e => setFormData({...formData, denumire: e.target.value})}
                 />
               </div>
               <div className="form-group">
-                <label>Preț (RON)</label>
-                <input 
-                  type="number" 
-                  required 
-                  value={formData.pret} 
-                  onChange={e => setFormData({...formData, pret: e.target.value})} 
+                <label htmlFor="adminsubscriptions-field-2">Preț (RON)</label>
+                <input id="adminsubscriptions-field-2"
+                  type="number"
+                  required
+                  value={formData.pret}
+                  onChange={e => setFormData({...formData, pret: e.target.value})}
                 />
               </div>
               <div className="form-group">
-                <label>Durată (zile)</label>
-                <input 
-                  type="number" 
-                  required 
-                  value={formData.durataZile} 
-                  onChange={e => setFormData({...formData, durataZile: e.target.value})} 
+                <label htmlFor="adminsubscriptions-field-3">Durată (zile)</label>
+                <input id="adminsubscriptions-field-3"
+                  type="number"
+                  required
+                  value={formData.durataZile}
+                  onChange={e => setFormData({...formData, durataZile: e.target.value})}
                 />
               </div>
               <div className="form-group">
-                <label>Beneficii</label>
-                <input 
-                  type="text" 
-                  value={formData.beneficii} 
-                  onChange={e => setFormData({...formData, beneficii: e.target.value})} 
+                <label htmlFor="adminsubscriptions-field-4">Beneficii</label>
+                <input id="adminsubscriptions-field-4"
+                  type="text"
+                  value={formData.beneficii}
+                  onChange={e => setFormData({...formData, beneficii: e.target.value})}
                 />
               </div>
               <button type="submit" className="btn-primary" style={{ gridColumn: 'span 2' }}>
@@ -211,8 +140,7 @@ function AdminSubscriptions({ onNavigate }) {
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      </>
   )
 }
 

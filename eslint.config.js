@@ -12,6 +12,7 @@ export default defineConfig([
     '**/build/**',
     '**/bin/**',
     '**/coverage/**',
+    '**/test-results/**',
     '**/.vite/**',
     '**/.gradle/**',
     '.gradle-user-home/**',

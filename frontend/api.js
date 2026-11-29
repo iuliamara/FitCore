@@ -2,46 +2,60 @@ import axios from 'axios';
 
 const API_URL = '';
 const api = axios.create({ baseURL: '/api', withCredentials: true });
-let account = null;
 let csrfPromise;
-const listeners = new Set();
+let csrfController;
+let sessionVersion = 0;
+const apiListeners = new Set();
 
-// Remove the legacy, credential-bearing cache. Server /me is authoritative.
-localStorage.removeItem('user');
-localStorage.removeItem('userId');
-export const getCurrentUser = () => account;
-export const setCurrentUser = (user) => {
-    account = user;
-    listeners.forEach(listener => listener(user));
+// Transport metadata only. AuthProvider exclusively owns the current account.
+export const subscribeToApiEvents = listener => {
+    apiListeners.add(listener);
+    return () => apiListeners.delete(listener);
 };
-export const subscribeToSession = (listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+const publish = event => apiListeners.forEach(listener => listener(event));
+export const resetSessionTransport = () => {
+    sessionVersion++;
+    csrfController?.abort();
+    csrfController = undefined;
+    csrfPromise = undefined;
+};
+const clearCsrf = () => {
+    csrfController?.abort();
+    csrfController = undefined;
+    csrfPromise = undefined;
 };
 const csrf = () => {
-    csrfPromise ??= axios.get('/api/auth/csrf', { withCredentials: true })
-        .then(response => response.data).catch(error => { csrfPromise = undefined; throw error; });
+    if (!csrfPromise) {
+        const revision = sessionVersion;
+        csrfController = new AbortController();
+        csrfPromise = axios.get('/api/auth/csrf', { withCredentials: true, signal: csrfController.signal })
+            .then(response => response.data)
+            .catch(error => { if (revision === sessionVersion) csrfPromise = undefined; throw error; });
+    }
     return csrfPromise;
 };
 api.interceptors.request.use(async config => {
+    config.sessionVersion ??= sessionVersion;
+    if (config.sessionVersion !== sessionVersion) throw new axios.CanceledError('Session changed');
     if (!['get', 'head', 'options'].includes(config.method)) {
         const token = await csrf();
+        if (config.sessionVersion !== sessionVersion) throw new axios.CanceledError('Session changed');
         config.headers[token.headerName] = token.token;
     }
     return config;
 });
 api.interceptors.response.use(response => response, async error => {
     const { response, config } = error;
+    if (!config || config.sessionVersion !== sessionVersion || config.signal?.aborted) return Promise.reject(error);
     if (response?.status === 403 && response.data?.error === 'CSRF_INVALID' && !config.csrfRetried) {
-        csrfPromise = undefined;
+        clearCsrf();
         return api({ ...config, csrfRetried: true });
     }
-    if (response?.status === 401 && config.url !== '/auth/login') {
-        csrfPromise = undefined;
-        setCurrentUser(null);
-    }
-    if (response?.status === 403) {
-        window.dispatchEvent(new CustomEvent('fitcore-permission-denied'));
+    if (response?.status === 401 && !['/auth/login', '/auth/signup'].includes(config.url)) {
+        clearCsrf();
+        publish({ type: 'unauthenticated' });
+    } else if (response?.status === 403) {
+        publish({ type: 'forbidden' });
     }
     return Promise.reject(error);
 });
@@ -54,87 +68,79 @@ export const businessErrorMessage = (error, fallback) => ({
     RESOURCE_CONFLICT: 'Acțiunea nu poate fi finalizată deoarece există date asociate.',
     CLASS_FULL: 'Clasa este deja completă.',
     RESERVATION_ALREADY_EXISTS: 'Ești deja înscris la această clasă.',
-}[error.response?.data?.error] || fallback);
+}[error?.response?.data?.error] || fallback);
 
-export const restoreSession = async () => {
-    try { const response = await api.get('/auth/me'); setCurrentUser(response.data); }
-    catch (error) { if (error.response?.status !== 401) throw error; }
-    return account;
-};
+export const fetchCurrentAccount = async config => (await api.get('/auth/me', config)).data;
+export const updateAccountProfile = async data => (await api.put('/auth/update-profile', data)).data;
 export const logout = async () => {
     await api.post('/auth/logout');
-    csrfPromise = undefined;
-    setCurrentUser(null);
+    clearCsrf();
 };
-
 export const login = async (email, password) => {
     const response = await api.post('/auth/login', { email, password });
-    csrfPromise = undefined;
-    setCurrentUser(response.data);
-    return response;
+    if (response.config.sessionVersion === sessionVersion) clearCsrf();
+    return response.data;
+};
+export const signup = async data => {
+    const response = await api.post('/auth/signup', data);
+    if (response.config.sessionVersion === sessionVersion) clearCsrf();
+    return response.data;
 };
 
-export const signup = async (clientData) => {
-    const response = await api.post('/auth/signup', clientData);
-    csrfPromise = undefined;
-    setCurrentUser(response.data);
-    return response;
+export const getTipuriAbonament = async (config) => {
+    return await api.get(`${API_URL}/abonamente/tipuri`, config);
 };
 
-export const getTipuriAbonament = async () => {
-    return await api.get(`${API_URL}/abonamente/tipuri`);
-};
-
-export const getRezervari = async (userId) => {
-    return await api.get(`${API_URL}/rezervari/user/${userId}`);
+export const getRezervari = async (userId, config) => {
+    return await api.get(`${API_URL}/rezervari/user/${userId}`, config);
 };
 
 export const cancelRezervare = async (rezervareId) => {
     return await api.delete(`${API_URL}/rezervari/${rezervareId}`);
 };
 
-export const getAntrenori = async () => {
-    return await api.get(`${API_URL}/utilizatori/antrenori`);
+export const getAntrenori = async (config) => {
+    return await api.get(`${API_URL}/utilizatori/antrenori`, config);
 };
 
 export const solicitaAntrenor = async (trainerId) => {
     return await api.post(`${API_URL}/colaborari/solicita`, { trainerId });
 };
 
-export const getAntrenorActiv = async (clientId) => {
-    return await api.get(`${API_URL}/colaborari/activ/${clientId}`);
+export const getAntrenorActiv = async (clientId, config) => {
+    return await api.get(`${API_URL}/colaborari/activ/${clientId}`, config);
 };
 
-export const getPendingTrainerIds = async (clientId) => {
-    return await api.get(`${API_URL}/colaborari/client/${clientId}/pending-trainers`);
+export const getPendingTrainerIds = async (clientId, config) => {
+    return await api.get(`${API_URL}/colaborari/client/${clientId}/pending-trainers`, config);
 };
 
-export const getPendingRequests = async (trainerId) => {
-    return await api.get(`${API_URL}/colaborari/trainer/${trainerId}/pending`);
+export const getPendingRequests = async (trainerId, config) => {
+    return await api.get(`${API_URL}/colaborari/trainer/${trainerId}/pending`, config);
 };
 
-export const getActiveClients = async (trainerId) => {
-    return await api.get(`${API_URL}/colaborari/trainer/${trainerId}/accepted`);
+export const getActiveClients = async (trainerId, config) => {
+    return await api.get(`${API_URL}/colaborari/trainer/${trainerId}/accepted`, config);
 };
 
-export const getTrainerDashboardStats = async (trainerId) => {
-    return await api.get(`${API_URL}/trainer/${trainerId}/dashboard-stats`);
+export const getTrainerDashboardStats = async (trainerId, config) => {
+    return await api.get(`${API_URL}/trainer/${trainerId}/dashboard-stats`, config);
 };
 
-export const getTrainerUpcomingClasses = async (trainerId) => {
-    return await api.get(`${API_URL}/trainer/${trainerId}/upcoming-classes`);
+export const getTrainerUpcomingClasses = async (trainerId, config) => {
+    return await api.get(`${API_URL}/trainer/${trainerId}/upcoming-classes`, config);
 };
 
 export const createTrainingPlan = async (planData) => {
     return await api.post(`${API_URL}/plans`, planData);
 };
 
-export const getTrainerPlans = async (trainerId) => {
-    return await api.get(`${API_URL}/plans/trainer/${trainerId}`);
+export const getTrainerPlans = async (trainerId, config) => {
+    return await api.get(`${API_URL}/plans/trainer/${trainerId}`, config);
 };
 
-export const getActivePlanForClient = async (clientId) => {
-    return await api.get(`${API_URL}/plans/client/${clientId}/active`);
+export const getActivePlanForClient = async (clientId, config) => {
+    return await api.get(`${API_URL}/plans/client/${clientId}/active`, config);
 };
 
 export const acceptRequest = async (colaborareId) => {

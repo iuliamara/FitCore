@@ -1,7 +1,10 @@
-import { getCurrentUser } from '../../api'
-import { useState, useEffect } from 'react'
-import Sidebar from '../components/Sidebar'
-import { getRezervari, cancelRezervare } from '../../api'
+import { Link } from 'react-router'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
 const goalLabels = {
   tonifiere: 'Tonifiere musculară',
@@ -10,46 +13,24 @@ const goalLabels = {
   conditie: 'Îmbunătățire condiție fizică',
 }
 
-function Dashboard({ onNavigate }) {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [upcomingBookings, setUpcomingBookings] = useState([])
+function Dashboard() {
+  const { account: user } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  const fetchUpcomingBookings = async (userId) => {
+  const load = useCallback(async signal => {
+    const response = await api.get('/rezervari/user/'+user.id, { signal })
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    return (response.data || []).filter(booking => booking.clasa && new Date(booking.clasa.dataOra) >= today)
+  }, [user.id])
+  const { data: upcomingBookings, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const handleCancel = async id => {
+    clearFeedback()
     try {
-      const response = await getRezervari(userId)
-      const bookings = response.data || []
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      const upcoming = bookings.filter(b => b.clasa && new Date(b.clasa.dataOra) >= today)
-      setUpcomingBookings(upcoming)
-    } catch (error) {
-      console.error('Eroare la încărcarea rezervărilor:', error)
-      setUpcomingBookings([])
-    }
-    setLoading(false)
+      await api.delete('/rezervari/'+id)
+      updateData(bookings => bookings.filter(booking => booking.id !== id))
+      showSuccess('Rezervarea a fost anulată.')
+    } catch (error) { showError(businessErrorMessage(error, 'Rezervarea nu a putut fi anulată.')) }
   }
-
-  useEffect(() => {
-    const storedUser = getCurrentUser()
-    if (storedUser) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time hydration from the server-verified session cache and the existing initial render.
-      setUser(storedUser)
-      fetchUpcomingBookings(storedUser.id)
-    } else {
-      setLoading(false)
-    }
-  }, [])
-
-  const handleCancel = async (bookingId) => {
-    try {
-      await cancelRezervare(bookingId)
-      setUpcomingBookings(prev => prev.filter(b => b.id !== bookingId))
-    } catch (error) {
-      console.error('Eroare la anularea rezervării:', error)
-    }
-  }
-
   // Funcție de formatare a datei pentru interfață
   const MONTHS = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   const DAY_NAMES = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă']
@@ -59,15 +40,13 @@ function Dashboard({ onNavigate }) {
     const d = new Date(dateStr)
     return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-      {/* Sidebar configurat pentru rolul de CLIENT[cite: 9] */}
-      <Sidebar onNavigate={onNavigate} active="dashboard" role="CLIENT" />
-
-      <div className="main-content">
+    <>
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
         {loading ? (
-          <div className="empty-state">Se încarcă datele...</div>
+          <LoadingState>Se încarcă datele...</LoadingState>
         ) : (
           <>
             <div className="page-header">
@@ -98,18 +77,18 @@ function Dashboard({ onNavigate }) {
             <div className="card">
               <div className="card-header">
                 <h3>Rezervările tale recente</h3>
-                <button className="btn-secondary" onClick={() => onNavigate('schedule')}>
+                <Link className="btn-secondary" to="/member/classes">
                   Vezi tot programul
-                </button>
+                </Link>
               </div>
 
               {upcomingBookings.length === 0 ? (
-                <div className="empty-state">
+                <EmptyState>
                   <p>Nu ai rezervări active momentan.</p>
-                  <button className="btn-primary" onClick={() => onNavigate('schedule')}>
+                  <Link className="btn-primary" to="/member/classes">
                     Rezervă o clasă
-                  </button>
-                </div>
+                  </Link>
+                </EmptyState>
               ) : (
                 <table className="table">
                   <thead>
@@ -139,8 +118,7 @@ function Dashboard({ onNavigate }) {
             </div>
           </>
         )}
-      </div>
-    </div>
+      </>
   )
 }
 

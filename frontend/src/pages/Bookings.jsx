@@ -1,39 +1,25 @@
-import { getCurrentUser } from '../../api'
-import { useState, useEffect } from 'react'
-import Sidebar from '../components/Sidebar'
-import { getRezervari, cancelRezervare } from '../../api'
+import { Link } from 'react-router'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function Bookings({ onNavigate }) {
-  const [activeBookings, setActiveBookings] = useState([])
-  const [loading, setLoading] = useState(true)
+function Bookings() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  const fetchBookings = async () => {
-    const user = getCurrentUser()
-    if (!user) return
-
+  const load = useCallback(async signal => (await api.get('/rezervari/user/'+account.id, { signal })).data, [account.id])
+  const { data: activeBookings, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const handleCancel = async id => {
+    clearFeedback()
     try {
-      const response = await getRezervari(user.id)
-      setActiveBookings(response.data)
-    } catch (error) {
-      console.error('Error fetching bookings:', error)
-    }
-    setLoading(false)
+      await api.delete('/rezervari/'+id)
+      updateData(bookings => bookings.filter(booking => booking.id !== id))
+      showSuccess('Rezervarea a fost anulată.')
+    } catch (error) { showError(businessErrorMessage(error, 'Rezervarea nu a putut fi anulată.')) }
   }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- This mount loader updates state after HTTP awaits; preserve its request timing.
-    fetchBookings()
-  }, [])
-
-  const handleCancel = async (bookingId) => {
-    try {
-      await cancelRezervare(bookingId)
-      setActiveBookings(prev => prev.filter(b => b.id !== bookingId))
-    } catch (error) {
-      console.error('Error canceling booking:', error)
-    }
-  }
-
   const today = new Date()
   today.setHours(0, 0, 0, 0)
 
@@ -52,15 +38,11 @@ function Bookings({ onNavigate }) {
     const d = new Date(dateTimeStr)
     return d.toTimeString().slice(0, 5)
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <Sidebar onNavigate={onNavigate} active="bookings" role="client" />
-
-      {/* Main content */}
-      <div className="main-content">
+    <>
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
         <div className="page-header">
           <h2>Rezervările mele</h2>
           <p className="subtitle">Clasele la care ești înscris.</p>
@@ -70,15 +52,15 @@ function Bookings({ onNavigate }) {
         <div className="card">
           <div className="card-header">
             <h3>Rezervări viitoare</h3>
-            <button className="btn-secondary" onClick={() => onNavigate('schedule')}>
+            <Link className="btn-secondary" to="/member/classes">
               + Rezervă clasă nouă
-            </button>
+            </Link>
           </div>
 
           {loading ? (
-            <div className="empty-state">Se încarcă...</div>
+            <LoadingState>Se încarcă...</LoadingState>
           ) : upcoming.length === 0 ? (
-            <div className="empty-state">Nu ai rezervări viitoare.</div>
+            <EmptyState>Nu ai rezervări viitoare.</EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -118,7 +100,7 @@ function Bookings({ onNavigate }) {
             <h3>Istoric rezervări</h3>
           </div>
           {past.length === 0 ? (
-            <div className="empty-state">Nu ai rezervări trecute.</div>
+            <EmptyState>Nu ai rezervări trecute.</EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -143,8 +125,7 @@ function Bookings({ onNavigate }) {
           )}
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 

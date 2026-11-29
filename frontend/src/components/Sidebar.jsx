@@ -1,52 +1,25 @@
-function Sidebar({ onNavigate, active, role }) {
+import { Link, NavLink, useNavigate } from 'react-router'
+import { useAuth } from '../auth/useAuth'
+import { dashboardFor, navigation, roleNames } from '../app/routing/navigation'
 
-  const clientNav = [
-    { id: 'dashboard', label: 'Tablou de bord' },
-    { id: 'profile', label: 'Profilul meu' },
-    { id: 'subscription', label: 'Abonament' },
-    { id: 'schedule', label: 'Program clase' },
-    { id: 'bookings', label: 'Rezervările mele' },
-    { id: 'trainers', label: 'Antrenori' },
-    { id: 'workout', label: 'Plan antrenament' },
-  ]
-
-  const trainerNav = [
-    { id: 'trainer-dashboard', label: 'Tablou de bord' },
-    { id: 'trainer-clients', label: 'Clienții mei' },
-    { id: 'trainer-plans', label: 'Planuri antrenament' },
-    { id: 'trainer-classes', label: 'Gestionare clase' },
-  ]
-
-  const adminNav = [
-    { id: 'admin-dashboard', label: 'Tablou de bord' },
-    { id: 'admin-users', label: 'Utilizatori' },
-    { id: 'admin-subscriptions', label: 'Abonamente' },
-    { id: 'admin-notifications', label: 'Notificări' },
-    { id: 'admin-reports', label: 'Rapoarte' },
-  ]
-
-  const normalizedRole = role?.toLowerCase()
-  const navItems = normalizedRole === 'trainer' ? trainerNav : normalizedRole === 'admin' ? adminNav : clientNav
-
-  return (
-    <div className="sidebar">
-      <h1 className="logo">FitCore</h1>
-      <nav>
-        {navItems.map(item => (
-          <button
-            key={item.id}
-            className={`nav-item ${active === item.id ? 'active' : ''}`}
-            onClick={() => onNavigate(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-      <button className="nav-logout" onClick={() => onNavigate('login')}>
-        Deconectare
-      </button>
+export default function Sidebar() {
+  const { account, role, logout, pending } = useAuth()
+  const navigate = useNavigate()
+  const handleLogout = async () => {
+    try { await logout(); navigate('/login', { replace: true }) }
+    catch { /* AuthProvider retains the account and presents the network error. */ }
+  }
+  return <aside className="sidebar">
+    <h1 className="logo"><Link to={dashboardFor(role)}>FitCore</Link></h1>
+    <div className="sidebar-account" aria-label="Contul curent">
+      <strong>{account.nume}</strong><small>{roleNames[role]}</small>
     </div>
-  )
+    <nav aria-label="Navigare principală">
+      {navigation[role].map(item => <NavLink key={item.path} to={item.path} end
+        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>{item.label}</NavLink>)}
+    </nav>
+    <button type="button" className="nav-logout" disabled={pending === 'logout'} onClick={handleLogout}>
+      {pending === 'logout' ? 'Se deconectează...' : 'Deconectare'}
+    </button>
+  </aside>
 }
-
-export default Sidebar

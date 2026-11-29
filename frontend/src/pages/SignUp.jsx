@@ -1,69 +1,38 @@
-import { useState } from 'react';
-import { signup } from '../../api';
+import { InlineAlert } from '../components/feedback/Feedback'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { isCancel } from 'axios'
+import { useAuth } from '../auth/useAuth'
 
-function SignUp({ onNavigate }) {
-    // Stări pentru atributele clasei User și Client
-    const [name, setName] = useState('');
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [confirm, setConfirm] = useState('');
-    const [error, setError] = useState('');
-    const [loading, setLoading] = useState(false);
-
-    const handleSignUp = async () => {
-        setError('');
-
-        // 1. Validări Frontend
-        if (!name || !email || !password) {
-            setError('Toate câmpurile sunt obligatorii.');
-            return;
-        }
-
-        if (password !== confirm) {
-            setError('Parolele nu coincid.');
-            return;
-        }
-
-        if ([...password].length < 12 || new TextEncoder().encode(password).length > 72) {
-            setError('Parola trebuie să aibă minimum 12 caractere și maximum 72 de octeți UTF-8.');
-            return;
-        }
-
-        setLoading(true);
-
-        try {
-            await signup({ nume: name, email, password });
-            setLoading(false);
-            
-            // 4. Navigare către pasul următor (UC-9: Completare profil)
-            onNavigate('profile');
-
-        } catch (err) {
-            setLoading(false);
-            // Afișăm eroarea primită de la Spring Boot (ex: "Email deja utilizat")
-            setError(err.response?.status === 409 ? 'Emailul nu este disponibil.' : 'Verifică datele și conexiunea cu serverul.');
-        }
-    };
+function SignUp() {
+  const navigate = useNavigate()
+  const { register, pending } = useAuth()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const loading = pending === 'register'
+  const handleSignUp = async () => {
+    setError('')
+    if (!name || !email || !password) { setError('Toate câmpurile sunt obligatorii.'); return }
+    if (password !== confirm) { setError('Parolele nu coincid.'); return }
+    if ([...password].length < 12 || new TextEncoder().encode(password).length > 72) { setError('Parola trebuie să aibă minimum 12 caractere și maximum 72 de octeți UTF-8.'); return }
+    try { await register({ nume: name, email, password }); navigate('/member/profile', { replace: true }) }
+    catch (failure) { if (!isCancel(failure)) setError(failure.response?.status === 409 ? 'Emailul nu este disponibil.' : 'Verifică datele și conexiunea cu serverul.') }
+  }
 
     return (
-        <div className="auth-container">
-            <div className="auth-box">
-                <h1 className="logo">FitCore</h1>
+        <>
+
                 <h2>Creează cont nou</h2>
                 <p className="subtitle">Începe călătoria ta fitness</p>
 
-                {error && (
-                    <div className="error-message" style={{ 
-                        background: '#fcebeb', color: '#a32d2d', padding: '10px', 
-                        borderRadius: '8px', marginBottom: '12px', fontSize: '13px' 
-                    }}>
-                        {error}
-                    </div>
-                )}
+                <InlineAlert>{error}</InlineAlert>
 
                 <div className="form-group">
-                    <label>Nume complet</label>
-                    <input
+                    <label htmlFor="signup-field-1">Nume complet</label>
+                    <input id="signup-field-1"
                         type="text"
                         placeholder="Ex: Ion Popescu"
                         value={name}
@@ -72,8 +41,8 @@ function SignUp({ onNavigate }) {
                 </div>
 
                 <div className="form-group">
-                    <label>Email</label>
-                    <input
+                    <label htmlFor="signup-field-2">Email</label>
+                    <input id="signup-field-2"
                         type="email"
                         placeholder="nume@exemplu.com"
                         value={email}
@@ -82,8 +51,8 @@ function SignUp({ onNavigate }) {
                 </div>
 
                 <div className="form-group">
-                    <label>Parolă</label>
-                    <input
+                    <label htmlFor="signup-field-3">Parolă</label>
+                    <input id="signup-field-3"
                         type="password"
                         placeholder="••••••••"
                         value={password}
@@ -92,8 +61,8 @@ function SignUp({ onNavigate }) {
                 </div>
 
                 <div className="form-group">
-                    <label>Confirmă parola</label>
-                    <input
+                    <label htmlFor="signup-field-4">Confirmă parola</label>
+                    <input id="signup-field-4"
                         type="password"
                         placeholder="••••••••"
                         value={confirm}
@@ -112,12 +81,11 @@ function SignUp({ onNavigate }) {
 
                 <p className="auth-switch">
                     Ai deja cont?{' '}
-                    <button className="btn-secondary" onClick={() => onNavigate('login')}>
+                    <Link className="btn-secondary" to="/login">
                         Autentifică-te
-                    </button>
+                    </Link>
                 </p>
-            </div>
-        </div>
+            </>
     );
 }
 

@@ -1,21 +1,6 @@
-function AdminUsers({ onNavigate }) {
+function AdminUsers() {
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item" onClick={() => onNavigate('admin-dashboard')}>Tablou de bord</button>
-          <button className="nav-item active">Utilizatori</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-subscriptions')}>Abonamente</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-notifications')}>Notificări</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-reports')}>Rapoarte</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Management utilizatori</h2>
           <p className="subtitle">Gestionează conturile clienților și antrenorilor.</p>
@@ -78,8 +63,7 @@ function AdminUsers({ onNavigate }) {
           </table>
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 

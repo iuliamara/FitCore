@@ -1,112 +1,43 @@
-import { getCurrentUser } from '../../api'
-import React, { useState, useEffect } from 'react';
-import axios from '../../api';
+import { Link } from 'react-router'
+import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function TrainerDashboard({ onNavigate }) {
-  const [stats, setStats] = useState({
-    activeClients: 0,
-    pendingRequests: 0,
-    classesCreated: 0,
-    upcomingClasses: 0,
-    totalPlans: 0
-  });
-  const [pendingRequests, setPendingRequests] = useState([]);
-  const [upcomingClasses, setUpcomingClasses] = useState([]);
-  const [loading, setLoading] = useState(true);
+function TrainerDashboard() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  useEffect(() => {
-    const trainerId = getCurrentUser()?.id;
-    if (trainerId) {
-      loadDashboardData(trainerId);
-    } else {
-      setLoading(false);
-    }
-  }, []);
-
-  const loadDashboardData = async (trainerId) => {
-    try {
-      setLoading(true);
-
-      // Load stats
-      const statsResponse = await axios.get(`/trainer/${trainerId}/dashboard-stats`);
-      setStats(statsResponse.data);
-
-      // Load pending requests
-      const pendingResponse = await axios.get(`/colaborari/trainer/${trainerId}/pending`);
-      setPendingRequests(pendingResponse.data);
-
-      // Load upcoming classes
-      const classesResponse = await axios.get(`/trainer/${trainerId}/upcoming-classes`);
-      setUpcomingClasses(classesResponse.data);
-
-    } catch (error) {
-      console.error('Error loading dashboard data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAccept = async (colaborareId) => {
-    try {
-      await axios.put(`/colaborari/${colaborareId}/accept`);
-      // Reload data after accepting
-      const trainerId = getCurrentUser()?.id;
-      loadDashboardData(trainerId);
-    } catch (error) {
-      console.error('Error accepting request:', error);
-    }
-  };
-
-  const handleReject = async (colaborareId) => {
-    try {
-      await axios.put(`/colaborari/${colaborareId}/reject`);
-      // Reload data after rejecting
-      const trainerId = getCurrentUser()?.id;
-      loadDashboardData(trainerId);
-    } catch (error) {
-      console.error('Error rejecting request:', error);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="app-layout">
-        <div className="sidebar">
-          <h1 className="logo">FitCore</h1>
-          <nav>
-            <button className="nav-item active">Tablou de bord</button>
-            <button className="nav-item" onClick={() => onNavigate('trainer-clients')}>Clienții mei</button>
-            <button className="nav-item" onClick={() => onNavigate('trainer-plans')}>Planuri antrenament</button>
-            <button className="nav-item" onClick={() => onNavigate('trainer-classes')}>Gestionare clase</button>
-          </nav>
-          <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-        </div>
-        <div className="main-content">
-          <div className="loading">Se încarcă...</div>
-        </div>
-      </div>
-    );
+  const load = useCallback(async signal => {
+    const [stats, pending, upcoming] = await Promise.all([
+      api.get('/trainer/'+account.id+'/dashboard-stats', { signal }),
+      api.get('/colaborari/trainer/'+account.id+'/pending', { signal }),
+      api.get('/trainer/'+account.id+'/upcoming-classes', { signal }),
+    ])
+    return { stats: stats.data, pendingRequests: pending.data, upcomingClasses: upcoming.data }
+  }, [account.id])
+  const { data, loading, error: loadError, reload } = useAsyncResource(load, { stats: {}, pendingRequests: [], upcomingClasses: [] })
+  const { stats, pendingRequests, upcomingClasses } = data
+  const handleAccept = async id => {
+    clearFeedback()
+    try { await api.put('/colaborari/'+id+'/accept'); await reload(); showSuccess('Cererea a fost acceptată.') }
+    catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi acceptată.')) }
   }
+  const handleReject = async id => {
+    clearFeedback()
+    try { await api.put('/colaborari/'+id+'/reject'); await reload(); showSuccess('Cererea a fost respinsă.') }
+    catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi respinsă.')) }
+  }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  if (loading) return <LoadingState />
 
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item active">Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('trainer-clients')}>Clienții mei</button>
-          <button className="nav-item" onClick={() => onNavigate('trainer-plans')}>Planuri antrenament</button>
-          <button className="nav-item" onClick={() => onNavigate('trainer-classes')}>Gestionare clase</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      {/* Main content */}
-      <div className="main-content">
+    <>
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
         <div className="page-header">
-          <h2>Bun venit, Ionuț!</h2>
+          <h2>Bun venit, {account.nume}!</h2>
           <p className="subtitle">Rezumatul activității tale ca antrenor.</p>
         </div>
 
@@ -134,9 +65,9 @@ function TrainerDashboard({ onNavigate }) {
         <div className="card">
           <div className="card-header">
             <h3>Solicitări noi</h3>
-            <button className="btn-secondary" onClick={() => onNavigate('trainer-clients')}>
+            <Link className="btn-secondary" to="/trainer/clients">
               Vezi toți clienții
-            </button>
+            </Link>
           </div>
           {pendingRequests.length === 0 ? (
             <p>Nu există solicitări noi.</p>
@@ -172,9 +103,9 @@ function TrainerDashboard({ onNavigate }) {
         <div className="card">
           <div className="card-header">
             <h3>Clase viitoare</h3>
-            <button className="btn-secondary" onClick={() => onNavigate('trainer-classes')}>
+            <Link className="btn-secondary" to="/trainer/classes">
               Vezi toate
-            </button>
+            </Link>
           </div>
           {upcomingClasses.length === 0 ? (
             <p>Nu există clase viitoare.</p>
@@ -202,8 +133,7 @@ function TrainerDashboard({ onNavigate }) {
           )}
         </div>
 
-      </div>
-    </div>
+      </>
   );
 }
 

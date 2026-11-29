@@ -7,4 +7,11 @@ export default defineConfig({
   // Match endpoint paths, without intercepting the existing /api.js frontend module.
   server: { proxy: { '^/api(?:/|$)': 'http://127.0.0.1:8081' } },
   preview: { proxy: { '^/api(?:/|$)': 'http://127.0.0.1:8081' } },
+  test: {
+    environment: 'jsdom',
+    include: ['src/**/*.test.{js,jsx}'],
+    setupFiles: ['./src/test/setup.js'],
+    clearMocks: true,
+    restoreMocks: true,
+  },
 })

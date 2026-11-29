@@ -1,107 +1,44 @@
-import { getCurrentUser, businessErrorMessage } from '../../api'
-import { useEffect, useState } from 'react';
-import { createTrainingPlan, getActiveClients, getTrainerPlans } from '../../api';
+import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback, useState } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function TrainerPlans({ onNavigate }) {
-  const [clients, setClients] = useState([]);
-  const [plans, setPlans] = useState([]);
-  const [selectedClientId, setSelectedClientId] = useState('');
-  const [tipPlan, setTipPlan] = useState('Forță');
-  const [exercitii, setExercitii] = useState([{ nume: '', serii: '', repetari: '' }]);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [trainerId, setTrainerId] = useState(null);
+function TrainerPlans() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  const loadClients = async (id) => {
-    try {
-      const response = await getActiveClients(id);
-      setClients(response.data || []);
-      if (response.data?.length) {
-        setSelectedClientId(response.data[0].clientId);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const loadPlans = async (id) => {
-    try {
-      const response = await getTrainerPlans(id);
-      setPlans(response.data || []);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  useEffect(() => {
-    const user = getCurrentUser();
-    if (user?.id) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve mount-time identity hydration from the server-verified session cache and the existing initial render.
-      setTrainerId(user.id);
-      loadClients(user.id);
-      loadPlans(user.id);
-    }
-  }, []);
-
-  const handleExerciseChange = (index, field, value) => {
-    const updated = exercitii.map((item, idx) => idx === index ? { ...item, [field]: value } : item);
-    setExercitii(updated);
-  };
-
-  const addExercise = () => {
-    setExercitii([...exercitii, { nume: '', serii: '', repetari: '' }]);
-  };
-
-  const removeExercise = (index) => {
-    setExercitii(exercitii.filter((_, idx) => idx !== index));
-  };
-
+  const [selectedClientId, setSelectedClientId] = useState('')
+  const [tipPlan, setTipPlan] = useState('Forță')
+  const [exercitii, setExercitii] = useState([{ nume: '', serii: '', repetari: '' }])
+  const load = useCallback(async signal => {
+    const [clients, plans] = await Promise.all([api.get('/colaborari/trainer/'+account.id+'/accepted', { signal }), api.get('/plans/trainer/'+account.id, { signal })])
+    return { clients: clients.data || [], plans: plans.data || [] }
+  }, [account.id])
+  const { data, loading, error: loadError, reload } = useAsyncResource(load, { clients: [], plans: [] })
+  const { clients, plans } = data
+  const clientId = selectedClientId || clients[0]?.clientId || ''
+  const handleExerciseChange = (index, field, value) => setExercitii(previous => previous.map((item, idx) => idx === index ? { ...item, [field]: value } : item))
+  const addExercise = () => setExercitii(previous => [...previous, { nume: '', serii: '', repetari: '' }])
+  const removeExercise = index => setExercitii(previous => previous.filter((_, idx) => idx !== index))
   const handleSubmit = async () => {
-    setMessage('');
-    setError('');
-
-    const validExercises = exercitii.filter(ex => ex.nume.trim() && ex.serii && ex.repetari);
-    if (!selectedClientId) {
-      setError('Selectează un client activ.');
-      return;
-    }
-    if (!validExercises.length) {
-      setError('Adaugă cel puțin un exercițiu valid.');
-      return;
-    }
-
+    clearFeedback()
+    const validExercises = exercitii.filter(ex => ex.nume.trim() && ex.serii && ex.repetari)
+    if (!clientId) { showError('Selectează un client activ.'); return }
+    if (!validExercises.length) { showError('Adaugă cel puțin un exercițiu valid.'); return }
     try {
-      await createTrainingPlan({
-        clientId: Number(selectedClientId),
-        tipPlan,
-        exercitii: validExercises.map((ex) => ({
-          nume: ex.nume,
-          serii: Number(ex.serii),
-          repetari: Number(ex.repetari),
-        })),
-      });
-      setMessage('Planul a fost creat cu succes.');
-      setExercitii([{ nume: '', serii: '', repetari: '' }]);
-      loadPlans(trainerId);
-    } catch (err) {
-      setError(businessErrorMessage(err, 'A apărut o eroare la salvare.'));
-    }
-  };
+      await api.post('/plans', { clientId: Number(clientId), tipPlan, exercitii: validExercises.map(ex => ({ nume: ex.nume, serii: Number(ex.serii), repetari: Number(ex.repetari) })) })
+      showSuccess('Planul a fost creat cu succes.')
+      setExercitii([{ nume: '', serii: '', repetari: '' }])
+      await reload()
+    } catch (error) { showError(businessErrorMessage(error, 'A apărut o eroare la salvare.')) }
+  }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  if (loading) return <LoadingState />
 
   return (
-    <div className="app-layout">
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item" onClick={() => onNavigate('trainer-dashboard')}>Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('trainer-clients')}>Clienții mei</button>
-          <button className="nav-item active">Planuri antrenament</button>
-          <button className="nav-item" onClick={() => onNavigate('trainer-classes')}>Gestionare clase</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Planuri de antrenament</h2>
           <p className="subtitle">Creează și gestionează planuri personalizate pentru clienți.</p>
@@ -114,8 +51,8 @@ function TrainerPlans({ onNavigate }) {
 
           <div className="form-grid">
             <div className="form-group">
-              <label>Client</label>
-              <select value={selectedClientId || ''} onChange={(e) => setSelectedClientId(e.target.value)}>
+              <label htmlFor="trainerplans-field-1">Client</label>
+              <select id="trainerplans-field-1" value={clientId} onChange={(e) => setSelectedClientId(e.target.value)}>
                 <option value="">Selectează client</option>
                 {clients.map((client) => (
                   <option key={client.clientId} value={client.clientId}>{client.clientName}</option>
@@ -123,8 +60,8 @@ function TrainerPlans({ onNavigate }) {
               </select>
             </div>
             <div className="form-group">
-              <label>Tip plan</label>
-              <select value={tipPlan} onChange={(e) => setTipPlan(e.target.value)}>
+              <label htmlFor="trainerplans-field-2">Tip plan</label>
+              <select id="trainerplans-field-2" value={tipPlan} onChange={(e) => setTipPlan(e.target.value)}>
                 <option>Forță</option>
                 <option>Cardio</option>
                 <option>Tonifiere</option>
@@ -169,8 +106,8 @@ function TrainerPlans({ onNavigate }) {
             </button>
           </div>
 
-          {error && <div className="error-message">{error}</div>}
-          {message && <div className="success-message">{message}</div>}
+          <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+
 
           <button className="btn-primary" style={{ marginTop: '4px' }} onClick={handleSubmit}>
             Finalizează plan
@@ -209,8 +146,7 @@ function TrainerPlans({ onNavigate }) {
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      </>
   );
 }
 

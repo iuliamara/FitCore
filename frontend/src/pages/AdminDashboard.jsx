@@ -1,22 +1,7 @@
-function AdminDashboard({ onNavigate }) {
+import { Link } from 'react-router'
+function AdminDashboard() {
   return (
-    <div className="app-layout">
-
-      {/* Sidebar */}
-      <div className="sidebar">
-        <h1 className="logo">FitCore</h1>
-        <nav>
-          <button className="nav-item active">Tablou de bord</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-users')}>Utilizatori</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-subscriptions')}>Abonamente</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-notifications')}>Notificări</button>
-          <button className="nav-item" onClick={() => onNavigate('admin-reports')}>Rapoarte</button>
-        </nav>
-        <button className="nav-logout" onClick={() => onNavigate('login')}>Deconectare</button>
-      </div>
-
-      {/* Main content */}
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Panou administrativ</h2>
           <p className="subtitle">Rezumatul general al sălii.</p>
@@ -48,9 +33,9 @@ function AdminDashboard({ onNavigate }) {
         <div className="card">
           <div className="card-header">
             <h3>Vânzări pe tip abonament — Martie 2026</h3>
-            <button className="btn-secondary" onClick={() => onNavigate('admin-reports')}>
+            <Link className="btn-secondary" to="/admin/reports">
               Vezi raport complet
-            </button>
+            </Link>
           </div>
           {[
             { label: 'VIP', value: 12, total: 38, color: '#7F77DD' },
@@ -78,9 +63,9 @@ function AdminDashboard({ onNavigate }) {
         <div className="card">
           <div className="card-header">
             <h3>Utilizatori înregistrați recent</h3>
-            <button className="btn-secondary" onClick={() => onNavigate('admin-users')}>
+            <Link className="btn-secondary" to="/admin/users">
               Vezi toți
-            </button>
+            </Link>
           </div>
           <table className="table">
             <thead>
@@ -126,8 +111,7 @@ function AdminDashboard({ onNavigate }) {
           </table>
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 

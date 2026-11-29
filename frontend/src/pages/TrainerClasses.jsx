@@ -1,118 +1,50 @@
-import { getCurrentUser } from '../../api'
-import { useState, useEffect } from 'react'
-import axios from '../../api'
-import Sidebar from '../components/Sidebar'
+import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback, useState } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function TrainerClasses({ onNavigate }) {
-  const [classes, setClasses] = useState([])
-  const [loading, setLoading] = useState(true)
+function TrainerClasses() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
+
   const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
-  const [form, setForm] = useState({
-    tip: 'Cycling',
-    capacitateMaxima: 12,
-    data: new Date().toISOString().slice(0, 10),
-    ora: '07:00'
-  })
-
-  useEffect(() => {
-    fetchClasses()
-  }, [])
-
-  const fetchClasses = async () => {
-    try {
-      setLoading(true)
-      const user = getCurrentUser()
-      const trainerId = user?.id
-      
-      if (trainerId) {
-        // Fetch only this trainer's classes
-        const response = await axios.get(`/clase?trainerId=${trainerId}`)
-        setClasses(response.data)
-      } else {
-        setMessage('Eroare: Nu s-a putut obține ID-ul antrenorului.')
-      }
-    } catch (error) {
-      console.error('Eroare la încărcarea claselor:', error)
-      setMessage('Nu s-au putut încărca clasele.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleChange = (field, value) => {
-    setForm(prev => ({ ...prev, [field]: value }))
-  }
-
+  const [form, setForm] = useState({ tip: 'Cycling', capacitateMaxima: 12, data: new Date().toISOString().slice(0, 10), ora: '07:00' })
+  const load = useCallback(async signal => (await api.get('/clase', { params: { trainerId: account.id }, signal })).data, [account.id])
+  const { data: classes, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const handleChange = (field, value) => setForm(previous => ({ ...previous, [field]: value }))
   const handleSave = async () => {
-    setSaving(true)
-    setMessage('')
-
+    setSaving(true); clearFeedback()
     try {
-      const user = getCurrentUser()
-      const trainerId = user?.id
-      
-      if (!trainerId) {
-        setMessage('Eroare: Nu s-a putut obține ID-ul antrenorului.')
-        setSaving(false)
-        return
-      }
-
-      const dataOra = `${form.data}T${form.ora}:00`
-      await axios.post('/clase', {
-        tip: form.tip,
-        capacitateMaxima: Number(form.capacitateMaxima),
-        dataOra
-      })
-
-      await fetchClasses()
-      setMessage('Clasa a fost creată cu succes!')
-    } catch (error) {
-      console.error('Eroare la salvarea clasei:', error)
-      setMessage('Eroare la creare. Încearcă din nou.')
-    } finally {
-      setSaving(false)
-    }
+      await api.post('/clase', { tip: form.tip, capacitateMaxima: Number(form.capacitateMaxima), dataOra: `${form.data}T${form.ora}:00` })
+      await reload()
+      showSuccess('Clasa a fost creată cu succes!')
+    } catch (error) { showError(businessErrorMessage(error, 'Eroare la creare. Încearcă din nou.')) }
+    finally { setSaving(false) }
   }
-
-  const handleDelete = async (id) => {
+  const handleDelete = async id => {
+    clearFeedback()
     try {
-      await axios.delete(`/clase/${id}`)
-      setClasses(prev => prev.filter(clasa => clasa.id !== id))
-      setMessage('Clasa a fost ștearsă.')
-    } catch (error) {
-      console.error('Eroare la ștergerea clasei:', error)
-      setMessage('Eroare la ștergere. Încearcă din nou.')
-    }
+      await api.delete('/clase/'+id)
+      updateData(previous => previous.filter(cls => cls.id !== id))
+      showSuccess('Clasa a fost ștearsă.')
+    } catch (error) { showError(businessErrorMessage(error, 'Eroare la ștergere. Încearcă din nou.')) }
   }
-
   const formatLocalDate = (value) => {
     const date = new Date(value)
     return `${date.toLocaleDateString('ro-RO', { weekday: 'short' })}, ${date.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' })}`
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-      <Sidebar onNavigate={onNavigate} active="trainer-classes" role="trainer" />
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Gestionare clase</h2>
           <p className="subtitle">Programează și administrează clasele de grup.</p>
         </div>
 
-        {message && (
-          <div style={{
-            background: message.includes('succes') ? '#e1f5ee' : '#fcebeb',
-            color: message.includes('succes') ? '#0f6e56' : '#a32d2d',
-            padding: '10px 14px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '16px'
-          }}>
-            {message}
-          </div>
-        )}
+        <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
 
         <div className="card">
           <div className="card-header">
@@ -120,8 +52,8 @@ function TrainerClasses({ onNavigate }) {
           </div>
           <div className="form-grid">
             <div className="form-group">
-              <label>Tip clasă</label>
-              <select value={form.tip} onChange={(e) => handleChange('tip', e.target.value)}>
+              <label htmlFor="trainerclasses-field-1">Tip clasă</label>
+              <select id="trainerclasses-field-1" value={form.tip} onChange={(e) => handleChange('tip', e.target.value)}>
                 <option>Cycling</option>
                 <option>Aerobic</option>
                 <option>Yoga</option>
@@ -130,8 +62,8 @@ function TrainerClasses({ onNavigate }) {
               </select>
             </div>
             <div className="form-group">
-              <label>Capacitate maximă</label>
-              <input
+              <label htmlFor="trainerclasses-field-2">Capacitate maximă</label>
+              <input id="trainerclasses-field-2"
                 type="number"
                 min="1"
                 value={form.capacitateMaxima}
@@ -139,16 +71,16 @@ function TrainerClasses({ onNavigate }) {
               />
             </div>
             <div className="form-group">
-              <label>Data</label>
-              <input
+              <label htmlFor="trainerclasses-field-3">Data</label>
+              <input id="trainerclasses-field-3"
                 type="date"
                 value={form.data}
                 onChange={(e) => handleChange('data', e.target.value)}
               />
             </div>
             <div className="form-group">
-              <label>Ora începere</label>
-              <input
+              <label htmlFor="trainerclasses-field-4">Ora începere</label>
+              <input id="trainerclasses-field-4"
                 type="time"
                 value={form.ora}
                 onChange={(e) => handleChange('ora', e.target.value)}
@@ -170,7 +102,7 @@ function TrainerClasses({ onNavigate }) {
             <h3>Clasele mele programate</h3>
           </div>
           {loading ? (
-            <div className="empty-state">Se încarcă clasele...</div>
+            <LoadingState>Se încarcă clasele...</LoadingState>
           ) : (
             <table className="table">
               <thead>
@@ -219,8 +151,7 @@ function TrainerClasses({ onNavigate }) {
             </table>
           )}
         </div>
-      </div>
-    </div>
+      </>
   )
 }
 

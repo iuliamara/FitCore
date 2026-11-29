@@ -1,7 +1,9 @@
-import { getCurrentUser, businessErrorMessage } from '../../api'
-import { useState, useEffect } from 'react'
-import axios from '../../api'
-import Sidebar from '../components/Sidebar'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback, useState } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
 const DAY_NAMES = ['Dum', 'Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm']
 const DAY_NAMES_FULL = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă']
@@ -32,75 +34,29 @@ function getWeekDays(monday) {
   })
 }
 
-function Schedule({ onNavigate }) {
-  const today = new Date()
-  today.setHours(12, 0, 0, 0)
+function Schedule() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  const [weekStart, setWeekStart] = useState(getMonday(today))
-  const [selectedDate, setSelectedDate] = useState(formatDate(today))
-  const [allClasses, setAllClasses] = useState([])
-  const [bookedIds, setBookedIds] = useState([])
+  const today = new Date(); today.setHours(12, 0, 0, 0)
+  const [weekStart, setWeekStart] = useState(() => getMonday(today))
+  const [selectedDate, setSelectedDate] = useState(() => formatDate(today))
   const [loadingId, setLoadingId] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [message, setMessage] = useState('')
-
-  useEffect(() => {
-    fetchClasses()
-    fetchUserBookings()
-  }, [])
-
-  const fetchClasses = async () => {
+  const load = useCallback(async signal => {
+    const [classes, bookings] = await Promise.all([api.get('/clase', { signal }), api.get('/rezervari/user/'+account.id, { signal })])
+    return { allClasses: classes.data, bookedIds: bookings.data.map(booking => booking.clasa.id) }
+  }, [account.id])
+  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
+  const { allClasses, bookedIds } = data
+  const handleReserve = async cls => {
+    setLoadingId(cls.id); clearFeedback()
     try {
-      setLoading(true)
-      // Endpoint Java pentru listarea tuturor claselor programate
-      const response = await axios.get('/clase')
-      setAllClasses(response.data)
-    } catch (error) {
-      console.error("Eroare la încărcarea claselor:", error)
-    } finally {
-      setLoading(false)
-    }
+      await api.post('/rezervari', { clasaId: cls.id })
+      updateData(previous => ({ ...previous, bookedIds: [...previous.bookedIds, cls.id] }))
+      showSuccess(`Rezervare confirmată la ${cls.tip} — ${new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}!`)
+    } catch (error) { showError(businessErrorMessage(error, 'Eroare la rezervare. Încearcă din nou.')) }
+    finally { setLoadingId(null) }
   }
-
-  const fetchUserBookings = async () => {
-    const storedUser = getCurrentUser()
-    if (!storedUser) return
-
-    try {
-      const response = await axios.get(`/rezervari/user/${storedUser.id}`)
-      setBookedIds(response.data.map(r => r.clasa.id))
-    } catch (error) {
-      console.error("Eroare la încărcarea rezervărilor utilizatorului:", error)
-    }
-  }
-
-  const handleReserve = async (cls) => {
-    setLoadingId(cls.id)
-    setMessage('')
-
-    const storedUser = getCurrentUser()
-
-    if (!storedUser) {
-      setMessage('Trebuie să fii autentificat.')
-      setLoadingId(null)
-      return
-    }
-
-    try {
-      await axios.post('/rezervari', {
-        clasaId: cls.id
-      })
-
-      setBookedIds(prev => [...prev, cls.id])
-      setMessage(`Rezervare confirmată la ${cls.tip} — ${new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}!`)
-    } catch (error) {
-      const errorMsg = businessErrorMessage(error, 'Eroare la rezervare. Încearcă din nou.')
-      setMessage(errorMsg)
-    } finally {
-      setLoadingId(null)
-    }
-  }
-
   const weekDays = getWeekDays(weekStart)
   const classesForDate = allClasses.filter(c => {
     const classDate = new Date(c.dataOra)
@@ -119,30 +75,16 @@ function Schedule({ onNavigate }) {
     d.setDate(d.getDate() + 7)
     setWeekStart(d)
   }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
-    <div className="app-layout">
-      {/* Sidebar cu rolul preluat din backend */}
-      <Sidebar onNavigate={onNavigate} active="schedule" role="CLIENT" />
-
-      <div className="main-content">
+    <>
         <div className="page-header">
           <h2>Program clase</h2>
           <p className="subtitle">Selectează o zi pentru a vedea clasele disponibile.</p>
         </div>
 
-        {message && (
-          <div style={{
-            background: message.includes('confirmată') ? '#e1f5ee' : '#fcebeb',
-            color: message.includes('confirmată') ? '#0f6e56' : '#a32d2d',
-            padding: '10px 14px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '16px'
-          }}>
-            {message}
-          </div>
-        )}
+        <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
 
         {/* Navigator săptămânal */}
         <div className="card" style={{ marginBottom: '16px' }}>
@@ -190,9 +132,9 @@ function Schedule({ onNavigate }) {
           </div>
 
           {loading ? (
-            <div className="empty-state">Se încarcă...</div>
+            <LoadingState>Se încarcă...</LoadingState>
           ) : classesForDate.length === 0 ? (
-            <div className="empty-state">Nu există clase programate în această zi.</div>
+            <EmptyState>Nu există clase programate în această zi.</EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -250,8 +192,7 @@ function Schedule({ onNavigate }) {
             </table>
           )}
         </div>
-      </div>
-    </div>
+      </>
   )
 }
 

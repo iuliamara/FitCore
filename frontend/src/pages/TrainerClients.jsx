@@ -1,70 +1,44 @@
-import { getCurrentUser } from '../../api'
-import { useState, useEffect } from 'react'
-import Sidebar from '../components/Sidebar'
-import { getPendingRequests, getActiveClients, acceptRequest, rejectRequest } from '../../api'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/useAuth'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useFeedback } from '../hooks/useFeedback'
+import api, { businessErrorMessage } from '../../api'
 
-function TrainerClients({ onNavigate }) {
-  const [pendingRequests, setPendingRequests] = useState([])
-  const [activeClients, setActiveClients] = useState([])
-  const [loading, setLoading] = useState(true)
+function TrainerClients() {
+  const { account } = useAuth()
+  const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
-  const fetchData = async () => {
-    const storedUser = getCurrentUser()
-    if (!storedUser) return
-
-    try {
-      const pendingRes = await getPendingRequests(storedUser.id)
-      setPendingRequests(pendingRes.data || [])
-
-      const activeRes = await getActiveClients(storedUser.id)
-      setActiveClients(activeRes.data || [])
-    } catch (error) {
-      console.error('Eroare la încărcarea clienților:', error)
-    }
-    setLoading(false)
+  const load = useCallback(async signal => {
+    const [pending, active] = await Promise.all([api.get('/colaborari/trainer/'+account.id+'/pending', { signal }), api.get('/colaborari/trainer/'+account.id+'/accepted', { signal })])
+    return { pendingRequests: pending.data || [], activeClients: active.data || [] }
+  }, [account.id])
+  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { pendingRequests: [], activeClients: [] })
+  const { pendingRequests, activeClients } = data
+  const handleAccept = async id => {
+    clearFeedback()
+    try { await api.put('/colaborari/'+id+'/accept'); await reload(); showSuccess('Cererea a fost acceptată.') }
+    catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi acceptată.')) }
   }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- This mount loader updates state after HTTP awaits; preserve its request timing.
-    fetchData()
-  }, [])
-
-  const handleAccept = async (colaborareId) => {
+  const handleReject = async id => {
+    clearFeedback()
     try {
-      await acceptRequest(colaborareId)
-      setPendingRequests(prev => prev.filter(r => r.id !== colaborareId))
-      // Refetch active clients
-      const storedUser = getCurrentUser()
-      const activeRes = await getActiveClients(storedUser.id)
-      setActiveClients(activeRes.data || [])
-    } catch (error) {
-      console.error('Eroare la acceptarea cererii:', error)
-    }
+      await api.put('/colaborari/'+id+'/reject')
+      updateData(previous => ({ ...previous, pendingRequests: previous.pendingRequests.filter(request => request.id !== id) }))
+      showSuccess('Cererea a fost respinsă.')
+    } catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi respinsă.')) }
   }
-
-  const handleReject = async (colaborareId) => {
-    try {
-      await rejectRequest(colaborareId)
-      setPendingRequests(prev => prev.filter(r => r.id !== colaborareId))
-    } catch (error) {
-      console.error('Eroare la refuzarea cererii:', error)
-    }
-  }
-
   const getInitials = (name) => {
     if (!name) return '??'
     return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
   }
 
-  if (loading) {
-    return <div className="empty-state">Se încarcă...</div>
-  }
+  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  if (loading) return <LoadingState />
 
   return (
-    <div className="app-layout">
-      <Sidebar onNavigate={onNavigate} active="trainer-clients" role="trainer" />
-
-      <div className="main-content">
+    <>
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
         <div className="page-header">
           <h2>Clienții mei</h2>
           <p className="subtitle">Gestionează colaborările active și solicitările.</p>
@@ -84,14 +58,14 @@ function TrainerClients({ onNavigate }) {
                   <div className="trainer-name">{request.clientName}</div>
                   <div className="trainer-spec">Obiectiv: {request.clientGoal || 'Nesetat'}</div>
                 </div>
-                <button 
-                  className="btn-primary" 
+                <button
+                  className="btn-primary"
                   style={{ padding: '6px 14px', fontSize: '13px', marginRight: '8px' }}
                   onClick={() => handleAccept(request.id)}
                 >
                   Acceptă
                 </button>
-                <button 
+                <button
                   className="btn-danger-sm"
                   onClick={() => handleReject(request.id)}
                 >
@@ -108,7 +82,7 @@ function TrainerClients({ onNavigate }) {
             <h3>Clienți activi ({activeClients.length})</h3>
           </div>
           {activeClients.length === 0 ? (
-            <div className="empty-state">Nu ai clienți activi momentan.</div>
+            <EmptyState>Nu ai clienți activi momentan.</EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -138,8 +112,7 @@ function TrainerClients({ onNavigate }) {
           )}
         </div>
 
-      </div>
-    </div>
+      </>
   )
 }
 
