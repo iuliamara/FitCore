@@ -87,14 +87,19 @@ public class DemoDataInitializer implements ApplicationRunner {
         admin.setNivelAcces("ADMIN");
         entities.persist(admin);
 
-        TipAbonament basicOffer = offer("Basic", 100, 30, "Acces sală", true);
-        TipAbonament fullOffer = offer("Full", 450, 90, "Acces sală, Clase de grup", true);
-        TipAbonament vipOffer = offer("VIP Annual", 1800, 365, "Acces sală, Clase de grup, Antrenor personal", true);
-        TipAbonament archived = offer("Archived Demo Offer", 80, 30, "Ofertă istorică demonstrativă", false);
+        // Append the no-membership account after existing IDs 1..7.
+        client("member.none@example.test", "Demo No Membership", 72, 175, "tonifiere");
+        TipAbonament basicOffer = offer("Basic", 10000L, 30, "Acces sală", true, java.util.Set.of(Entitlement.GYM_ACCESS));
+        TipAbonament fullOffer = offer("Full", 45000L, 90, "Acces sală, Clase de grup", true,
+                java.util.Set.of(Entitlement.GYM_ACCESS, Entitlement.GROUP_CLASS_BOOKING));
+        TipAbonament vipOffer = offer("VIP Annual", 180000L, 365, "Acces sală, Clase de grup, Antrenor personal", true,
+                java.util.EnumSet.allOf(Entitlement.class));
+        TipAbonament archived = offer("Archived Demo Offer", 8000L, 30, "Ofertă istorică demonstrativă", false,
+                java.util.Set.of(Entitlement.GYM_ACCESS));
         membership(active, vipOffer, day, true);
         membership(pending, vipOffer, day, true);
         membership(basic, basicOffer, day, true);
-        membership(expired, fullOffer, day.minusDays(91), false);
+        membership(expired, fullOffer, day.minusDays(91), true);
         membership(active, archived, day.minusDays(60), false);
 
         collaboration(active, first, "accepted", day.atTime(9, 0));
@@ -145,10 +150,13 @@ public class DemoDataInitializer implements ApplicationRunner {
         return trainer;
     }
 
-    private TipAbonament offer(String name, double price, int days, String benefits, boolean active) {
+    private TipAbonament offer(String name, long price, int days, String benefits, boolean active, java.util.Set<Entitlement> entitlements) {
         TipAbonament offer = new TipAbonament();
         offer.setDenumire(name);
-        offer.setPret(price);
+        offer.setPretBani(price);
+        offer.setEntitlements(entitlements);
+        offer.setCreatLa(clock.millis());
+        offer.setModificatLa(clock.millis());
         offer.setDurataZile(days);
         offer.setBeneficii(benefits);
         offer.setEsteActiv(active);
@@ -157,12 +165,10 @@ public class DemoDataInitializer implements ApplicationRunner {
     }
 
     private void membership(Client client, TipAbonament offer, LocalDate start, boolean active) {
-        AbonamentClient membership = new AbonamentClient();
-        membership.setClient(client);
-        membership.setTip(offer);
-        membership.setDataActivare(start);
-        membership.setDataExpirare(start.plusDays(offer.getDurataZile()));
-        membership.setEsteActiv(active);
+        long begin = start.atStartOfDay(clock.getZone()).toInstant().toEpochMilli();
+        long end = begin + java.time.Duration.ofDays(offer.getDurataZile()).toMillis();
+        AbonamentClient membership = AbonamentClient.capture(client, offer, begin, end, begin, AbonamentClient.Sursa.DEMO_SEED);
+        if (!active) { membership.setStare(AbonamentClient.Stare.ENDED); membership.setIncheiatLa(end); }
         entities.persist(membership);
     }
 

@@ -1,79 +1,136 @@
 package com.fitcore.service;
 
 import com.fitcore.dto.business.*;
-import com.fitcore.model.TipAbonament;
-import com.fitcore.model.AbonamentClient;
+import com.fitcore.membership.*;
+import com.fitcore.model.*;
+import com.fitcore.model.AbonamentClient.*;
 import com.fitcore.repository.*;
 import com.fitcore.security.BusinessRequests;
 import com.fitcore.security.ResourceAccess;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import java.time.LocalDate;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional
 public class AbonamentService {
-    @Autowired private TipAbonamentRepository tipAbonamentRepository;
-    @Autowired private AbonamentClientRepository abonamentClientRepository;
-    @Autowired private ClientRepository clientRepository;
-    @Autowired private ResourceAccess access;
-    @Autowired private BusinessRequests requests;
-
+    private final TipAbonamentRepository offers;
+    private final AbonamentClientRepository memberships;
+    private final ClientRepository clients;
+    private final ResourceAccess access;
+    private final BusinessRequests requests;
+    private final MembershipEligibility eligibility;
+    private final LocalMembershipPolicy local;
+    private final Clock clock;
+    public AbonamentService(TipAbonamentRepository offers, AbonamentClientRepository memberships, ClientRepository clients,
+            ResourceAccess access, BusinessRequests requests, MembershipEligibility eligibility, LocalMembershipPolicy local, Clock clock) {
+        this.offers=offers; this.memberships=memberships; this.clients=clients; this.access=access;
+        this.requests=requests; this.eligibility=eligibility; this.local=local; this.clock=clock;
+    }
+    @Transactional(readOnly=true)
     public List<OfferResponse> getAllTipuri() {
         access.currentId();
-        return tipAbonamentRepository.findAll().stream().map(OfferResponse::from).toList();
+        boolean admin=access.hasRole("ADMIN");
+        return offers.findAll().stream().filter(o->admin || o.disponibil()).map(OfferResponse::from).toList();
     }
     public MembershipResponse activeazaAbonament(MembershipActivationRequest request) {
-        Long clientId = access.requireRole("CLIENT");
-        requests.validate(request);
-        var client = clientRepository.findById(clientId).orElseThrow(ResourceAccess::denied);
-        var offer = tipAbonamentRepository.findById(request.getTipId()).orElseThrow(TargetNotFoundException::new);
-        // Existing activation algorithm; lifecycle/eligibility changes are outside this task.
-        var active = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
-        for (var membership : active) {
-            membership.setEsteActiv(false);
-            abonamentClientRepository.save(membership);
-        }
-        var membership = new AbonamentClient();
-        membership.setClient(client); membership.setTip(offer);
-        membership.setDataActivare(LocalDate.now());
-        membership.setDataExpirare(LocalDate.now().plusDays(offer.getDurataZile()));
-        membership.setEsteActiv(true);
-        return MembershipResponse.from(abonamentClientRepository.save(membership));
+        Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        var offer=available(request.getTipId());
+        long now=clock.millis();
+        if (eligibility.history(client).stream().anyMatch(m->m.getStare()==Stare.OPEN && m.getExpiraLa()>now))
+            throw new MembershipException(409,"MEMBERSHIP_ALREADY_EXISTS");
+        return grant(client,offer,now,null,now);
     }
-    public List<MembershipResponse> getAbonamenteClient(Long clientId) {
-        access.requireOwn("CLIENT", clientId);
-        return abonamentClientRepository.findByClientId(clientId).stream().map(MembershipResponse::from).toList();
+    public MembershipResponse replaceLocal(MembershipReplacementRequest request) {
+        Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        var old=owned(client,request.getMembershipId());
+        long now=clock.millis();
+        if (!MembershipEligibility.valid(old,now) || memberships.existsByPredecessorId(old.getId()))
+            throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
+        var offer=available(request.getTipId());
+        if (old.getTip().getId().equals(offer.getId())) throw new MembershipException(409,"MEMBERSHIP_SAME_OFFER");
+        old.setStare(Stare.REPLACED); old.setIncheiatLa(now); memberships.saveAndFlush(old);
+        return grant(client,offer,now,old.getId(),now);
     }
-    public MembershipResponse getAbonamentActiv(Long clientId) {
-        access.requireOwn("CLIENT", clientId);
-        var memberships = abonamentClientRepository.findByClientIdAndEsteActivTrueOrderByDataActivareDesc(clientId);
-        return memberships.isEmpty() ? null : MembershipResponse.from(memberships.get(0));
+    public MembershipResponse renewLocal(MembershipTransitionRequest request) {
+        Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        var old=owned(client,request.getMembershipId()); long now=clock.millis();
+        if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
+            throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
+        return grant(client,available(old.getTip().getId()),Math.max(now,old.getExpiraLa()),old.getId(),now);
     }
-    public OfferResponse updateTipAbonament(Long id, OfferRequest request) {
-        access.requireRole("ADMIN");
-        requests.id(id); requests.validate(request);
-        var offer = tipAbonamentRepository.findById(id).orElseThrow(TargetNotFoundException::new);
-        edit(offer, request);
-        return OfferResponse.from(tipAbonamentRepository.save(offer));
+    public MembershipResponse endLocal(MembershipTransitionRequest request) {
+        Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        var old=owned(client,request.getMembershipId()); long now=clock.millis();
+        if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
+            throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
+        old.setStare(Stare.ENDED); old.setIncheiatLa(Math.min(now,old.getExpiraLa()));
+        return MembershipResponse.from(memberships.saveAndFlush(old),now);
+    }
+    private AbonamentClient owned(Long client,Long id) {
+        var membership=memberships.findById(id).orElseThrow(ResourceAccess::denied);
+        if (!membership.getClient().getId().equals(client)) throw ResourceAccess.denied();
+        return membership;
+    }
+    private TipAbonament available(Long id) {
+        var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
+        if (!offer.disponibil()) throw new MembershipException(409,"OFFER_UNAVAILABLE");
+        return offer;
+    }
+    private MembershipResponse grant(Long clientId,TipAbonament offer,long start,Long predecessor,long now) {
+        var client=clients.findById(clientId).orElseThrow(ResourceAccess::denied);
+        long end;
+        try { end=Math.addExact(start,Duration.ofDays(offer.getDurataZile()).toMillis()); }
+        catch (ArithmeticException failure) { throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT"); }
+        var membership=AbonamentClient.capture(client,offer,start,end,now,Sursa.LOCAL_SIMULATION);
+        membership.setPredecessorId(predecessor);
+        return MembershipResponse.from(memberships.saveAndFlush(membership),now);
+    }
+    @Transactional(readOnly=true)
+    public List<MembershipResponse> getAbonamenteClient(Long client) {
+        access.requireOwn("CLIENT",client); long now=clock.millis();
+        return eligibility.history(client).stream().map(m->MembershipResponse.from(m,now)).toList();
+    }
+    @Transactional(readOnly=true)
+    public MembershipResponse getAbonamentActiv(Long client) {
+        access.requireOwn("CLIENT",client);
+        var membership=eligibility.current(client);
+        return membership==null ? null : MembershipResponse.from(membership,clock.millis());
+    }
+    @Transactional(readOnly=true)
+    public EligibilityResponse getEligibility(Long client) {
+        access.requireOwn("CLIENT",client);
+        var decision=eligibility.evaluate(client,null); var membership=decision.membership();
+        return new EligibilityResponse(decision.eligible(),membership==null ? null : membership.getId(),
+                membership==null ? Set.of() : Set.copyOf(membership.getEntitlements()),decision.reason(),Instant.now(clock),local.enabled());
+    }
+    public OfferResponse updateTipAbonament(Long id,OfferRequest request) {
+        access.requireRole("ADMIN"); requests.id(id); requests.validate(request);
+        var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
+        edit(offer,request); return OfferResponse.from(offers.saveAndFlush(offer));
     }
     public OfferResponse addTipAbonament(OfferRequest request) {
-        access.requireRole("ADMIN");
-        requests.validate(request);
-        var offer = new TipAbonament();
-        edit(offer, request); offer.setEsteActiv(true);
-        return OfferResponse.from(tipAbonamentRepository.save(offer));
+        access.requireRole("ADMIN"); requests.validate(request);
+        var offer=new TipAbonament(); offer.setCreatLa(clock.millis()); edit(offer,request);
+        return OfferResponse.from(offers.saveAndFlush(offer));
     }
-    private void edit(TipAbonament offer, OfferRequest request) {
-        offer.setDenumire(request.getDenumire()); offer.setPret(request.getPret());
+    private void edit(TipAbonament offer,OfferRequest request) {
+        offer.setDenumire(request.getDenumire().strip()); offer.setPretBani(request.getPretBani()); offer.setMoneda(request.getMoneda());
         offer.setDurataZile(request.getDurataZile()); offer.setBeneficii(request.getBeneficii());
+        offer.setEntitlements(new java.util.HashSet<>(request.getEntitlements())); offer.setTermeniConfirmati(true); offer.setModificatLa(clock.millis());
     }
-    public OfferResponse activeazaTip(Long id) { return setActive(id, true); }
-    public OfferResponse arhiveazaTip(Long id) { return setActive(id, false); }
-    private OfferResponse setActive(Long id, boolean active) {
+    public OfferResponse activeazaTip(Long id) { return setActive(id,true); }
+    public OfferResponse arhiveazaTip(Long id) { return setActive(id,false); }
+    private OfferResponse setActive(Long id,boolean active) {
         access.requireRole("ADMIN"); requests.id(id);
-        var offer = tipAbonamentRepository.findById(id).orElseThrow(TargetNotFoundException::new);
-        offer.setEsteActiv(active);
-        return OfferResponse.from(tipAbonamentRepository.save(offer));
+        var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
+        if (active && (!Boolean.TRUE.equals(offer.getTermeniConfirmati()) || offer.getPretBani()<=0 || offer.getEntitlements().isEmpty()))
+            throw new MembershipException(409,"OFFER_REVIEW_REQUIRED");
+        offer.setEsteActiv(active); offer.setModificatLa(clock.millis());
+        return OfferResponse.from(offers.saveAndFlush(offer));
     }
 }

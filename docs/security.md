@@ -1,4 +1,4 @@
-# Authentication and authorization security (Tasks 03–04)
+# Authentication, authorization and membership eligibility (Tasks 03–06)
 
 FitCore uses Spring Security with server-side HTTP sessions. A database-loaded
 principal supplies the account ID and CLIENT, ANTRENOR or ADMIN authority.
@@ -163,6 +163,11 @@ cleanup and testing design. Existing business transitions remain unchanged.
 
 ## Task 04 authorization audit and endpoint matrix
 
+The original audit below covered 35 routes. Task 06 adds six owner/role-protected
+membership routes (41 current application routes total) and changes membership
+terms/eligibility contracts as described in the current membership section below.
+The original method/path allowlist, session, CSRF and ownership principles remain.
+
 The audit reviewed **35 explicit method/path application routes**: 34 controller
 mappings and the Security logout filter. There are four supported HTTP verbs:
 16 GET, 10 POST, 7 PUT and 2 DELETE routes. Framework /error mappings do not grant
@@ -184,9 +189,9 @@ No role hierarchy or administrator bypass exists.
 | GET | /auth/me | Authenticated; current principal ID | None → own safe account | F,AuthService.current/S |
 | PUT | /auth/update-profile | CLIENT; own principal ID | Editable fitness profile only → safe account | F,C,AuthService.updateProfile/S |
 | POST | /auth/logout | Public with valid CSRF; invalidate supplied session | None → 204 | F,Security logout filter |
-| GET | /abonamente/tipuri | Any authenticated role; offer catalog | None → OfferResponse[] | F,AbonamentService/S |
+| GET | /abonamente/tipuri | Authenticated; ADMIN sees all, others only available offers | None → OfferResponse[] | F,AbonamentService/S |
 | GET | /abonamente/client/{clientId}/activ | CLIENT; path ID must equal principal | None → MembershipResponse or 204 | F,AbonamentService/S |
-| POST | /abonamente/activeaza | CLIENT actor from principal; target public offer tipId | tipId → MembershipResponse | F,AbonamentService/S,V |
+| POST | /abonamente/activeaza | CLIENT actor; local simulation only, compatibility alias | tipId → MembershipResponse | F,AbonamentService/S,V,local guard |
 | POST | /abonamente | ADMIN; new server-generated offer ID, active=true | OfferRequest → OfferResponse | F,AbonamentService/S,V |
 | PUT | /abonamente/{id} | ADMIN; target catalog offer | OfferRequest → OfferResponse, activation flag preserved | F,AbonamentService/S,V |
 | PUT | /abonamente/{id}/activeaza | ADMIN; target catalog offer | None/empty object → OfferResponse | F,AbonamentService/S |
@@ -263,7 +268,7 @@ for coaching, clientId for plans) remains allowed and validated.
 | MembershipActivationRequest | tipId: positive integer |
 | ReservationRequest | clasaId: positive integer |
 | CoachingRequest | trainerId: positive integer target |
-| OfferRequest (create/update) | denumire: nonblank <=255; pret: finite number >=0; durataZile: positive integer; optional beneficii <=255 |
+| OfferRequest (create/update) | denumire: nonblank <=255; pretBani: integer 1..999999999999; moneda: RON; durataZile: positive integer; optional beneficii <=255; nonempty recognized entitlements |
 | ClassRequest (create/update) | tip: nonblank <=255; dataOra: ISO local datetime string; capacitateMaxima: positive integer |
 | PlanAntrenamentRequest | positive clientId target; nonblank tipPlan <=255; nonempty exercitii, each nonnull and validated |
 | ExercitiuRequest | nonblank nume <=255; positive integer serii/repetari |
@@ -271,8 +276,9 @@ for coaching, clientId for plans) remains allowed and validated.
 
 Scalar deserializers reject coerced numeric strings, fractional/overflowing IDs
 or counts, non-string text/date input, invalid local datetimes and non-finite
-prices. Existing zero-price offers, past class dates and arbitrary existing goal/
-plan/class text remain allowed; no new eligibility/scheduling policy was added.
+prices. Task 06 requires positive exact prices on new/edited offers; legacy zero
+offers are preserved but archived for review. Past class dates and arbitrary
+existing goal/plan/class text remain allowed; scheduling policy is unchanged.
 Validation occurs explicitly in services after role/ownership checks. This keeps
 an invalid body from turning a private-resource denial into a controller-only
 validation outcome, and protects non-HTTP callers too.
@@ -287,8 +293,10 @@ do not silently ignore overposted JSON. Malformed numeric path/query IDs return
 ### Business response boundaries and errors
 
 OfferResponse and ClassResponse explicitly retain only their existing UI fields.
-MembershipResponse exposes id, tip (OfferResponse), dataActivare, dataExpirare and
-esteActiv. ReservationResponse exposes id, clasa (ClassResponse) and status.
+Task 06 MembershipResponse exposes snapshotted tip conditions, period instants,
+derived validity, lifecycle/source/term certainty and ending/predecessor details.
+It never embeds the live mutable offer as historical purchase conditions.
+ReservationResponse exposes id, clasa (ClassResponse) and status.
 Neither embeds a Client/User, email, measurements, role or unrelated relationships.
 The existing narrow discovery/coaching/workout/dashboard maps were already
 appropriate and are retained. Account responses and inherited credential JsonIgnore
@@ -314,7 +322,9 @@ Schedule/Trainers also consume the safe business error object as text.
 
 AuthenticationIntegrationTest retains all 34 cases and assertions; only its
 positive offer fixture drops the now-protected esteActiv property.
-CredentialMigrationTest's five cases and all 20 database cases remain unchanged.
+CredentialMigrationTest's five cases remain unchanged. Task 06 updates the 20
+existing database cases only for V3 schema/count/fixture expectations and retains
+their coverage; its complete expectation-change list is in Task 06 verification.
 AuthorizationContractTest adds overposting/nested/type/query checks, remaining
 cross-role reads, private existence masking, direct-service guards, safe/minimal
 responses, business CSRF/method denial and successful member/coaching/plan flows.
@@ -322,9 +332,10 @@ Its separate-connection race case verifies revocation between authorization and
 save cannot create a plan. See [Task 04 verification](task04-verification.md) for
 the endpoint-group coverage matrix, actual counts, commands and browser evidence.
 
-Deferred defects remain: booking concurrency/eligibility and cancellation policy,
-flag-only expiration, membership activation lifecycle, existing class capacity
-update algorithm, coaching replay/deduplication/atomic transitions, multiple active
+Task 06 resolves membership validity, acquisition/replacement/renewal, historical
+terms and entitlement checks. Deferred defects remain: booking concurrency and
+cancellation policy, existing class capacity update algorithm,
+coaching replay/deduplication/atomic transitions, multiple active
 plans/date ties, today's-class integer-date conversion, backend hardcoded plan
 count and mock administrator data. Task 05 explicitly replaces the hardcoded
 frontend trainer greeting with the authenticated account, as required by its
@@ -379,3 +390,37 @@ References: Spring's [password storage](https://docs.spring.io/spring-security/r
 and [session authentication persistence](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html).
 The implementation uses the APIs available in Boot 3.2.5's managed Security 6.2
 line and is integration-tested against those actual resolved dependencies.
+
+## Current membership boundary (Task 06)
+
+Membership eligibility is a business rule, not an authentication role. The six
+new routes retain explicit filter roles and service ownership checks:
+
+| Method / path (prefix /api/abonamente) | Protection |
+| --- | --- |
+| GET /client/{clientId}/istoric | CLIENT, own ID |
+| GET /client/{clientId}/eligibilitate | CLIENT, own ID |
+| POST /local/acquire | CLIENT, CSRF, explicit local simulation capability |
+| POST /local/replace | CLIENT, CSRF, owned membership, local capability |
+| POST /local/renew | CLIENT, CSRF, owned membership, local capability |
+| POST /local/end | CLIENT, CSRF, owned membership, local capability |
+
+The old POST /activeaza alias has the identical local-only guard and is temporary.
+FITCORE_LOCAL_MEMBERSHIPS_ENABLED defaults false in ordinary development/test;
+the explicitly selected demo profile opts in by default and can be disabled with
+false. This must remain disabled/removed in a future payment-backed environment.
+No caller can mark a period as paid or supply its price, benefits or lifecycle
+timestamps. Offer mutation remains ADMIN-only and uses exact integer bani/RON
+and recognized structured benefits. The old pret floating-point input is rejected.
+
+422 MEMBERSHIP_REQUIRED/EXPIRED/NOT_STARTED/ENDED and ENTITLEMENT_REQUIRED are safe
+eligibility failures, distinct from 401 and 403. The API client displays them
+without invalidating identity or retrying mutations. Booking and coaching creation
+and assigned personalized-plan access use centralized date/entitlement checks.
+Owned cancellation and historical relationship/data retention are preserved.
+
+New membership transitions are transactional, with immutable snapshots and tested
+SQLite interval conflicts. No new authentication mechanism, role hierarchy,
+password behavior, session/CORS policy or security bypass was introduced. See
+[membership lifecycle](membership-lifecycle.md) for current contracts and
+[Task 06 verification](task06-verification.md) for coverage and runtime results.

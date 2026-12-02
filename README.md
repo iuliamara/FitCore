@@ -170,6 +170,21 @@ minimal DTOs; the complete endpoint and test matrices are in that document and
 [Task 04 verification](docs/task04-verification.md).
 Keep the development/demo server local; future HTTPS requirements are documented there.
 
+## Membership domain (Task 06)
+
+Offers use exact integer RON bani and structured entitlements. Acquired access
+periods snapshot their conditions; validity uses start/expiration and lifecycle,
+with preserved history. V3 upgrades supported versioned databases without editing
+V1/V2. See [membership lifecycle](docs/membership-lifecycle.md) for the current API,
+time/eligibility rules and local simulation boundary, [Stripe preparation](docs/stripe-integration-plan.md)
+for future billing decisions, and [Task 06 verification](docs/task06-verification.md)
+for actual tests, browser workflows, upgrade evidence and protected-file hashes.
+
+Payment-free acquisition/renewal/replacement/ending is disabled by default in
+development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
+disables it there too. The UI labels enabled actions as simulations, without
+payment confirmations. No Stripe integration or real payment processing exists.
+
 Record and compare both original database files before and after verification:
 
 ~~~powershell

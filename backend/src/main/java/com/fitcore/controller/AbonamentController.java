@@ -22,6 +22,25 @@ public class AbonamentController {
     public MembershipResponse activate(@RequestBody MembershipActivationRequest request) {
         return service.activeazaAbonament(request);
     }
+    // Compatibility alias above is subject to the same local-only guard. Remove with real billing.
+    @PostMapping("/local/acquire")
+    public ResponseEntity<MembershipResponse> acquireLocal(@RequestBody MembershipActivationRequest request) {
+        return ResponseEntity.status(201).body(service.activeazaAbonament(request));
+    }
+    @PostMapping("/local/replace")
+    public ResponseEntity<MembershipResponse> replaceLocal(@RequestBody MembershipReplacementRequest request) {
+        return ResponseEntity.status(201).body(service.replaceLocal(request));
+    }
+    @PostMapping("/local/renew")
+    public ResponseEntity<MembershipResponse> renewLocal(@RequestBody MembershipTransitionRequest request) {
+        return ResponseEntity.status(201).body(service.renewLocal(request));
+    }
+    @PostMapping("/local/end")
+    public MembershipResponse endLocal(@RequestBody MembershipTransitionRequest request) { return service.endLocal(request); }
+    @GetMapping("/client/{clientId}/istoric")
+    public List<MembershipResponse> history(@PathVariable Long clientId) { return service.getAbonamenteClient(clientId); }
+    @GetMapping("/client/{clientId}/eligibilitate")
+    public EligibilityResponse eligibility(@PathVariable Long clientId) { return service.getEligibility(clientId); }
     @PostMapping
     public OfferResponse add(@RequestBody OfferRequest request) { return service.addTipAbonament(request); }
     @PutMapping("/{id}")

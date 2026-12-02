@@ -1,147 +1,86 @@
-import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useCallback, useState } from 'react'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useFeedback } from '../hooks/useFeedback'
+import { entitlementLabels, formatMoney, parseRonToBani, moneyInput } from '../utils/membership'
 import api, { businessErrorMessage } from '../../api'
 
-function AdminSubscriptions() {
+const emptyForm = () => ({ denumire: '', pret: '', durataZile: '30', beneficii: '', entitlements: [] })
+export default function AdminSubscriptions() {
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
-
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  const [formData, setFormData] = useState({ denumire: '', pret: '', durataZile: 30, beneficii: '' })
+  const [form, setForm] = useState(emptyForm)
+  const [pending, setPending] = useState(false)
   const load = useCallback(async signal => (await api.get('/abonamente/tipuri', { signal })).data, [])
-  const { data: subscriptions, loading, error: loadError, reload } = useAsyncResource(load, [])
-  const handleSubmit = async event => {
+  const { data: offers, loading, error, reload } = useAsyncResource(load, [])
+  const change = (field, value) => setForm(previous => ({ ...previous, [field]: value }))
+  const toggleBenefit = code => setForm(previous => ({ ...previous, entitlements: previous.entitlements.includes(code)
+    ? previous.entitlements.filter(item => item !== code) : [...previous.entitlements, code] }))
+  const submit = async event => {
     event.preventDefault(); clearFeedback()
-    const request = { denumire: formData.denumire, pret: parseFloat(formData.pret), durataZile: parseInt(formData.durataZile), beneficii: formData.beneficii }
+    let amount
+    try { amount = parseRonToBani(form.pret) }
+    catch (failure) { showError(failure.message); return }
+    if (!/^[1-9]\d*$/.test(form.durataZile) || Number(form.durataZile) > 2147483647) { showError('Durata trebuie să fie un număr întreg pozitiv de zile.'); return }
+    if (!form.entitlements.length) { showError('Selectează cel puțin un beneficiu structurat.'); return }
+    const request = { denumire: form.denumire, pretBani: amount, moneda: 'RON', durataZile: Number(form.durataZile), beneficii: form.beneficii, entitlements: form.entitlements }
+    setPending(true)
     try {
-      if (editingId) await api.put('/abonamente/'+editingId, request)
+      if (editingId) await api.put('/abonamente/' + editingId, request)
       else await api.post('/abonamente', request)
-      setEditingId(null); setShowForm(false)
-      setFormData({ denumire: '', pret: '', durataZile: 30, beneficii: '' })
-      showSuccess('Abonamentul a fost salvat.'); await reload()
-    } catch (error) { showError(businessErrorMessage(error, 'Nu s-a putut salva abonamentul.')) }
+      setEditingId(null); setShowForm(false); setForm(emptyForm())
+      await reload(); showSuccess('Oferta a fost salvată. Condițiile perioadelor existente sunt păstrate.')
+    } catch (failure) { showError(businessErrorMessage(failure, 'Oferta nu a putut fi salvată.')) }
+    finally { setPending(false) }
   }
-  const startEdit = sub => { setEditingId(sub.id); setFormData({ denumire: sub.denumire, pret: sub.pret, durataZile: sub.durataZile, beneficii: sub.beneficii || '' }); setShowForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }
-  const handleActivate = async id => {
-    clearFeedback()
-    try { await api.put('/abonamente/'+id+'/activeaza'); showSuccess('Abonamentul a fost activat.'); await reload() }
-    catch (error) { showError(businessErrorMessage(error, 'Abonamentul nu a putut fi activat.')) }
+  const setAvailability = async (id, active) => {
+    clearFeedback(); setPending(true)
+    try {
+      await api.put('/abonamente/' + id + (active ? '/activeaza' : '/arhiveaza'))
+      await reload(); showSuccess(active ? 'Oferta a fost reactivată.' : 'Oferta a fost arhivată. Abonamentele existente sunt păstrate.')
+    } catch (failure) { showError(businessErrorMessage(failure, 'Disponibilitatea ofertei nu a putut fi modificată.')) }
+    finally { setPending(false) }
   }
-  const handleArchive = async id => {
-    clearFeedback()
-    try { await api.put('/abonamente/'+id+'/arhiveaza'); showSuccess('Abonamentul a fost arhivat.'); await reload() }
-    catch (error) { showError(businessErrorMessage(error, 'Abonamentul nu a putut fi arhivat.')) }
+  const edit = offer => {
+    clearFeedback(); setEditingId(offer.id)
+    setForm({ denumire: offer.denumire, pret: moneyInput(offer.pretBani), durataZile: String(offer.durataZile), beneficii: offer.beneficii || '', entitlements: [...offer.entitlements] })
+    setShowForm(true)
   }
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  if (error) return <ErrorState error={error} onRetry={reload} />
   if (loading) return <LoadingState />
-
-  return (
-    <>
-      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-        <div className="page-header">
-          <h2>Gestionare abonamente</h2>
-          <button className="btn-primary" onClick={() => {
-            setShowForm(!showForm)
-            setEditingId(null)
-            setFormData({ denumire: '', pret: '', durataZile: 30, beneficii: '' })
-          }}>
-            {showForm ? 'Anulează' : '+ Adaugă tip nou'}
-          </button>
+  return <>
+    <div className="page-header"><h2>Gestionare abonamente</h2>
+      <button className="btn-primary" onClick={() => { setEditingId(null); setForm(emptyForm()); setShowForm(true); clearFeedback() }}>+ Adaugă tip nou</button>
+    </div>
+    <InlineAlert tone="info">Modificările ofertelor se aplică achizițiilor viitoare. Prețul, durata și beneficiile perioadelor deja acordate rămân păstrate. Nu se înregistrează încasări.</InlineAlert>
+    <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+    {showForm && <div className="card">
+      <h3>{editingId ? 'Editează oferta' : 'Ofertă nouă'}</h3>
+      <form className="form-grid" onSubmit={submit}>
+        <div className="form-group"><label htmlFor="offer-name">Denumire</label><input id="offer-name" value={form.denumire} maxLength={255} required onChange={event => change('denumire', event.target.value)} /></div>
+        <div className="form-group"><label htmlFor="offer-price">Preț (RON)</label><input id="offer-price" inputMode="decimal" value={form.pret} required onChange={event => change('pret', event.target.value)} /></div>
+        <div className="form-group"><label htmlFor="offer-currency">Monedă</label><input id="offer-currency" value="RON" readOnly /></div>
+        <div className="form-group"><label htmlFor="offer-duration">Durată (zile)</label><input id="offer-duration" type="number" min="1" step="1" value={form.durataZile} required onChange={event => change('durataZile', event.target.value)} /></div>
+        <div className="form-group"><label htmlFor="offer-description">Descriere beneficii</label><input id="offer-description" maxLength={255} value={form.beneficii} onChange={event => change('beneficii', event.target.value)} /></div>
+        <fieldset className="entitlement-options"><legend>Beneficii structurate</legend>{Object.entries(entitlementLabels).map(([code, label]) =>
+          <label key={code}><input type="checkbox" checked={form.entitlements.includes(code)} onChange={() => toggleBenefit(code)} />{label}</label>)}</fieldset>
+        <div className="membership-actions">
+          <button className="btn-primary" disabled={pending} type="submit">{editingId ? 'Salvează modificările' : 'Creează oferta'}</button>
+          <button className="btn-secondary" type="button" onClick={() => { setShowForm(false); clearFeedback() }}>Renunță</button>
         </div>
-
-        {showForm && (
-          <div className="card" style={{ marginBottom: '20px', border: editingId ? '1px solid #3b82f6' : 'none' }}>
-            <h3>{editingId ? 'Editează Abonament' : 'Abonament Nou'}</h3>
-            <form onSubmit={handleSubmit} className="form-grid" style={{ marginTop: '15px' }}>
-              <div className="form-group">
-                <label htmlFor="adminsubscriptions-field-1">Denumire</label>
-                <input id="adminsubscriptions-field-1"
-                  type="text"
-                  required
-                  value={formData.denumire}
-                  onChange={e => setFormData({...formData, denumire: e.target.value})}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="adminsubscriptions-field-2">Preț (RON)</label>
-                <input id="adminsubscriptions-field-2"
-                  type="number"
-                  required
-                  value={formData.pret}
-                  onChange={e => setFormData({...formData, pret: e.target.value})}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="adminsubscriptions-field-3">Durată (zile)</label>
-                <input id="adminsubscriptions-field-3"
-                  type="number"
-                  required
-                  value={formData.durataZile}
-                  onChange={e => setFormData({...formData, durataZile: e.target.value})}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="adminsubscriptions-field-4">Beneficii</label>
-                <input id="adminsubscriptions-field-4"
-                  type="text"
-                  value={formData.beneficii}
-                  onChange={e => setFormData({...formData, beneficii: e.target.value})}
-                />
-              </div>
-              <button type="submit" className="btn-primary" style={{ gridColumn: 'span 2' }}>
-                {editingId ? 'Salvează Modificările' : 'Creează Abonament'}
-              </button>
-            </form>
-          </div>
-        )}
-
-        <div className="card">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Denumire</th>
-                <th>Preț</th>
-                <th>Durată</th>
-                <th>Beneficii</th>
-                <th>Status</th>
-                <th>Acțiuni</th>
-              </tr>
-            </thead>
-            <tbody>
-              {subscriptions.map((sub) => (
-                <tr key={sub.id}>
-                  <td><strong>{sub.denumire}</strong></td>
-                  <td>{sub.pret} RON</td>
-                  <td>{sub.durataZile} zile</td>
-                  <td style={{ fontSize: '12px', color: '#666' }}>{sub.beneficii}</td>
-                  <td>
-                    <span className={`badge ${sub.esteActiv ? 'badge-active' : 'badge-archived'}`}>
-                      {sub.esteActiv ? 'Activ' : 'Arhivat'}
-                    </span>
-                  </td>
-                  <td>
-                    <button className="btn-secondary" onClick={() => startEdit(sub)} style={{ marginRight: '5px' }}>
-                      Editează
-                    </button>
-                    {sub.esteActiv ? (
-                      <button className="btn-danger-sm" onClick={() => handleArchive(sub.id)}>
-                        Arhivează
-                      </button>
-                    ) : (
-                      <button className="btn-success" onClick={() => handleActivate(sub.id)}>
-                        Activează
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </>
-  )
+      </form>
+    </div>}
+    <div className="card">{offers.length === 0 ? <EmptyState>Nu există oferte.</EmptyState> : <div className="table-scroll"><table className="table">
+      <thead><tr><th>Denumire</th><th>Preț</th><th>Durată</th><th>Beneficii</th><th>Stare</th><th>Acțiuni</th></tr></thead>
+      <tbody>{offers.map(offer => <tr key={offer.id}>
+        <td>{offer.denumire}</td><td>{formatMoney(offer.pretBani, offer.moneda)}</td><td>{offer.durataZile} zile</td>
+        <td>{offer.beneficii}<ul>{offer.entitlements.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul></td>
+        <td>{offer.necesitaRevizuire ? 'Necesită revizuire' : offer.esteActiv ? 'Disponibil' : 'Arhivat'}</td>
+        <td><div className="membership-actions"><button className="btn-secondary" disabled={pending} onClick={() => edit(offer)}>Editează</button>
+          <button className={offer.esteActiv ? 'btn-danger-sm' : 'btn-secondary'} disabled={pending}
+            onClick={() => setAvailability(offer.id, !offer.esteActiv)}>{offer.esteActiv ? 'Arhivează' : 'Activează'}</button></div></td>
+      </tr>)}</tbody>
+    </table></div>}</div>
+  </>
 }
-
-export default AdminSubscriptions

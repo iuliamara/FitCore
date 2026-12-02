@@ -283,7 +283,7 @@ class AuthenticationIntegrationTest {
         send(delete("/api/clase/"+classId), trainer, null, 200);
 
         var admin = login("admin@example.test");
-        var offer = new HashMap<String, Object>(Map.of("denumire", "Security fixture", "pret", 100, "durataZile", 30, "beneficii", "Synthetic"));
+        var offer = new HashMap<String, Object>(Map.of("denumire", "Security fixture", "pretBani", 10000, "moneda", "RON", "entitlements", List.of("GYM_ACCESS"), "durataZile", 30, "beneficii", "Synthetic"));
         long offerId = safe(send(post("/api/abonamente"), admin, offer, 200)).get("id").asLong();
         offer.put("denumire", "Updated security fixture");
         safe(send(put("/api/abonamente/"+offerId), admin, offer, 200));

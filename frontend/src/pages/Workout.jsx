@@ -12,7 +12,6 @@ function Workout() {
   }, [account.id])
   const { data: plan, loading, error: loadError, reload } = useAsyncResource(load, null)
   const genericPlans = ['Începător — Full Body', 'Cardio & Condiție Fizică', 'Forță — Intermediar']
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
 
   return (
     <>
@@ -27,7 +26,7 @@ function Workout() {
             {plan && <span className="badge badge-active">Status: {plan.status}</span>}
           </div>
 
-          {loading ? (
+          {loadError ? <ErrorState error={loadError} onRetry={reload} /> : loading ? (
             <LoadingState>Se încarcă planul...</LoadingState>
           ) : plan ? (
             <table className="table">

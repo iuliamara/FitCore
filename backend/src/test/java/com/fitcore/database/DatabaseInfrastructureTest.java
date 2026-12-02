@@ -32,8 +32,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(2, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("2", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(3, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("3", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -80,8 +80,9 @@ class DatabaseInfrastructureTest {
             new TransactionTemplate(context.getBean(PlatformTransactionManager.class))
                     .executeWithoutResult(status -> context.getBean(EntityManager.class).persist(staff));
             TipAbonament offer = new TipAbonament();
-            offer.setDenumire("Zero-price compatibility fixture");
-            offer.setPret(0.0); // Existing creation service allows zero; changing that policy is deferred.
+            offer.setDenumire("Exact-price persistence fixture");
+            offer.setPretBani(10001L);
+            offer.setEntitlements(java.util.Set.of(com.fitcore.model.Entitlement.GYM_ACCESS));
             offer.setDurataZile(30);
             offer.setEsteActiv(true);
             context.getBean(TipAbonamentRepository.class).save(offer);
@@ -95,7 +96,7 @@ class DatabaseInfrastructureTest {
             assertEquals(1, context.getBean(AntrenorRepository.class).count());
             assertEquals(1, count(context.getBean(JdbcTemplate.class), "staff"));
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
-            assertEquals(2, context.getBean(Flyway.class).info().applied().length);
+            assertEquals(3, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }
@@ -122,9 +123,9 @@ class DatabaseInfrastructureTest {
             assertThrows(DataAccessException.class, () -> jdbc.update(
                     "INSERT INTO exercitiu(plan_id,nume,serii,repetari) VALUES (99999,'Squat',3,10)"));
             assertThrows(DataAccessException.class, () -> jdbc.update(
-                    "INSERT INTO tipuri_abonament(denumire,pret,durata_zile,este_activ) VALUES ('Invalid',-1,30,1)"));
+                    "INSERT INTO tipuri_abonament(denumire,pret_bani,moneda,durata_zile,este_activ,termeni_confirmati) VALUES ('Invalid',-1,'RON',30,1,1)"));
             assertThrows(DataAccessException.class, () -> jdbc.update(
-                    "INSERT INTO tipuri_abonament(denumire,pret,durata_zile,este_activ) VALUES ('Invalid',1,0,1)"));
+                    "INSERT INTO tipuri_abonament(denumire,pret_bani,moneda,durata_zile,este_activ,termeni_confirmati) VALUES ('Invalid',1,'RON',0,1,1)"));
             assertThrows(DataAccessException.class, () -> jdbc.update("UPDATE clients SET greutate=-1 WHERE id=?", member));
             assertEquals(0, jdbc.queryForList("PRAGMA foreign_key_check").size());
         }
@@ -148,7 +149,7 @@ class DatabaseInfrastructureTest {
             long member = jdbc.queryForObject("SELECT id FROM users WHERE email='upgrade@example.test'", Long.class);
             jdbc.update("INSERT INTO clients(id) VALUES (?)", member);
             Flyway upgrade = Flyway.configure().dataSource(context.getBean(DataSource.class))
-                    .javaMigrations(context.getBean(org.flywaydb.core.api.migration.JavaMigration.class))
+                    .javaMigrations(context.getBeansOfType(org.flywaydb.core.api.migration.JavaMigration.class).values().toArray(org.flywaydb.core.api.migration.JavaMigration[]::new))
                     .locations("classpath:db/migration", "classpath:db/test-upgrade")
                     .placeholders(Map.of("fitcore_environment", "test")).cleanDisabled(true).load();
             assertEquals(1, upgrade.migrate().migrationsExecuted);
@@ -156,13 +157,13 @@ class DatabaseInfrastructureTest {
             assertEquals(1, count(jdbc, "users"));
             assertEquals(1, count(jdbc, "migration_probe"));
             Flyway broken = Flyway.configure().dataSource(context.getBean(DataSource.class))
-                    .javaMigrations(context.getBean(org.flywaydb.core.api.migration.JavaMigration.class))
+                    .javaMigrations(context.getBeansOfType(org.flywaydb.core.api.migration.JavaMigration.class).values().toArray(org.flywaydb.core.api.migration.JavaMigration[]::new))
                     .locations("classpath:db/migration", "classpath:db/test-upgrade", "classpath:db/test-failure")
                     .placeholders(Map.of("fitcore_environment", "test")).cleanDisabled(true).load();
             assertThrows(FlywayException.class, broken::migrate);
             assertEquals(1, count(jdbc, "users"));
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE name='rollback_probe'", Integer.class));
-            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+            assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
         }
     }
 

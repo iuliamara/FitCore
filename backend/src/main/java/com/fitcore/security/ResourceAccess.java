@@ -21,6 +21,11 @@ public class ResourceAccess {
         return id;
     }
     public boolean own(Long id) { return Objects.equals(currentId(), id); }
+    public boolean hasRole(String role) {
+        currentId();
+        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_" + role));
+    }
     public Long requireOwn(String role, Long owner) {
         Long id = requireRole(role);
         if (!Objects.equals(id, owner)) throw denied();

@@ -41,8 +41,10 @@ export function mockApi(initialAccount = null) {
     if (path === '/auth/signup') { currentAccount = { ...accounts.CLIENT, id: 100, nume: body.nume, email: body.email, greutate: 0, inaltime: 0 }; return reply(config, currentAccount, 201) }
     if (path === '/auth/logout') { currentAccount = null; return reply(config, null, 204) }
     if (path === '/auth/update-profile') { currentAccount = { ...currentAccount, ...body }; return reply(config, currentAccount) }
-    if (path === '/abonamente/tipuri') return reply(config, [{ id: 1, denumire: 'Full', pret: 100, durataZile: 30, beneficii: 'Synthetic', esteActiv: true }])
+    if (path === '/abonamente/tipuri') return reply(config, [{ id: 1, denumire: 'Full', pretBani: 10000, moneda: 'RON', durataZile: 30, beneficii: 'Synthetic', entitlements: ['GROUP_CLASS_BOOKING'], esteActiv: true, disponibil: true, necesitaRevizuire: false }])
     if (/^\/abonamente\/client\/\d+\/activ$/.test(path)) return reply(config, null, 204)
+    if (/^\/abonamente\/client\/\d+\/istoric$/.test(path)) return reply(config, [])
+    if (/^\/abonamente\/client\/\d+\/eligibilitate$/.test(path)) return reply(config, { valid: false, membershipId: null, entitlements: [], reason: 'MEMBERSHIP_REQUIRED', evaluatedAt: '2031-04-05T12:00:00Z', localSimulationEnabled: true })
     if (/^\/trainer\/\d+\/dashboard-stats$/.test(path)) return reply(config, { activeClients: 0, pendingRequests: 0, classesCreated: 0, upcomingClasses: 0, totalPlans: 0 })
     if (/^\/plans\/client\/\d+\/active$/.test(path)) return reply(config, { message: 'No plan' })
     if (/^\/colaborari\/activ\/\d+$/.test(path)) return reply(config, null)

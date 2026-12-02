@@ -24,14 +24,6 @@ public final class StrictScalars {
             return parser.getIntValue();
         }
     }
-    public static final class Amount extends JsonDeserializer<Double> {
-        @Override public Double deserialize(JsonParser parser, DeserializationContext context) throws IOException {
-            if (!parser.currentToken().isNumeric()) throw invalid(parser, Double.class);
-            double value = parser.getDoubleValue();
-            if (!Double.isFinite(value)) throw invalid(parser, Double.class);
-            return value;
-        }
-    }
     public static final class Text extends JsonDeserializer<String> {
         @Override public String deserialize(JsonParser parser, DeserializationContext context) throws IOException {
             if (parser.currentToken() != JsonToken.VALUE_STRING) throw invalid(parser, String.class);

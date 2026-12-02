@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class ColaborareService {
+    @Autowired private com.fitcore.membership.MembershipEligibility eligibility;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
 
@@ -39,6 +40,7 @@ public class ColaborareService {
     public Colaborare requestTrainer(CoachingRequest request) {
         Long clientId = access.requireRole("CLIENT");
         requests.validate(request);
+        eligibility.require(clientId, com.fitcore.model.Entitlement.PERSONAL_TRAINER_REQUEST);
         Long trainerId = request.getTrainerId();
         // Nu mai anulam colaborările anterioare aici - doar când antrenorul acceptă
 

@@ -57,9 +57,12 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/update-profile").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/tipuri", "/api/clase", "/api/utilizatori/antrenori").authenticated()
-                .requestMatchers(HttpMethod.GET, "/api/abonamente/client/*/activ", "/api/rezervari/user/*",
+                .requestMatchers(HttpMethod.GET, "/api/abonamente/client/*/activ", "/api/abonamente/client/*/istoric",
+                        "/api/abonamente/client/*/eligibilitate", "/api/rezervari/user/*",
                         "/api/colaborari/activ/*", "/api/colaborari/client/*/pending-trainers", "/api/plans/client/*/active").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.POST, "/api/abonamente/activeaza", "/api/rezervari", "/api/colaborari/solicita").hasRole("CLIENT")
+                .requestMatchers(HttpMethod.POST, "/api/abonamente/local/acquire", "/api/abonamente/local/replace",
+                        "/api/abonamente/local/renew", "/api/abonamente/local/end").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.DELETE, "/api/rezervari/*").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.POST, "/api/abonamente").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/abonamente/*", "/api/abonamente/*/activeaza", "/api/abonamente/*/arhiveaza").hasRole("ADMIN")

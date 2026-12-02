@@ -15,6 +15,7 @@ import java.util.List;
 
 @Service
 public class RezervareService {
+    @Autowired private com.fitcore.membership.MembershipEligibility eligibility;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
 
@@ -35,6 +36,7 @@ public class RezervareService {
     public ReservationResponse createRezervare(ReservationRequest request) {
         Long clientId = access.requireRole("CLIENT");
         requests.validate(request);
+        eligibility.require(clientId, com.fitcore.model.Entitlement.GROUP_CLASS_BOOKING);
         Long clasaId = request.getClasaId();
         var client = clientRepository.findById(clientId)
                 .orElseThrow(ResourceAccess::denied);

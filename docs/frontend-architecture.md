@@ -58,7 +58,7 @@ A network failure does not prove logout: known identity remains with feedback; f
 
 Transport-only session revision numbers suppress stale-session errors and cancel unsafe requests waiting for CSRF after an account change. CSRF tokens remain in memory. The existing CSRF endpoint and header contract are retained; login/logout/account changes clear cached CSRF state. Only `403 CSRF_INVALID` retries once with a renewed token. Ordinary failed mutations do not automatically retry. Abort/stale responses do not emit authentication failures.
 
-Task 04 contracts remain unchanged: account responses are safe DTOs; membership activation sends `{tipId}`; booking sends `{clasaId}`; coaching sends target `{trainerId}`; plans send `{clientId,tipPlan,exercitii}`; classes and offers send only their allowed editable fields. Actor identity and role come from the backend session.
+Account responses remain safe DTOs; booking sends `{clasaId}`, coaching sends target `{trainerId}` and plans send `{clientId,tipPlan,exercitii}`. Task 06 replaces floating offer prices with integer `pretBani`, `moneda: 'RON'` and structured entitlements. Local acquisition sends only `{tipId}` to `/abonamente/local/acquire`; renewal/replacement/ending use explicit local-only contracts. Actor identity, terms and timestamps come from the server. See [membership lifecycle](membership-lifecycle.md) for the current contracts and migration from Task 04's membership API.
 
 The Vite dev and preview proxy retains the endpoint boundary `^/api(?:/|$)` and local backend target `http://127.0.0.1:8081`. This boundary also prevents the existing frontend `/api.js` module from being treated as an API endpoint.
 
@@ -142,3 +142,25 @@ Server sessions remain process-local and are discarded on backend restart. No of
 
 Existing mock admin functionality, generic-plan/detail controls and deferred membership/booking/coaching/workout lifecycle defects remain. Task 05 changes the trainer greeting to the authenticated account as required; the backend's hardcoded plan count and SQLite today's-class date query remain deferred. No next-task functionality was implemented.
 
+
+## Task 06 membership consumers
+
+Subscription now loads available offers, current access, history and the server's
+eligibility/local-simulation capability. It renders immutable period terms,
+structured benefits, UTC boundaries and clearly labelled local simulation
+actions. When the server disables simulation, there are no acquisition actions
+and the UI states that paid acquisition is not yet available.
+
+AdminSubscriptions accepts exact decimal text, converts to integer bani using
+BigInt and edits structured benefit checkboxes. Editing an offer affects future
+conditions; it never updates another account object or old period snapshot.
+Membership utilities are in src/utils/membership.js. Existing shared layouts,
+routing, AuthProvider and Axios/CSRF architecture remain unchanged.
+
+422 membership eligibility failures have safe business messages and do not clear
+authentication. Assigned personalized-plan access is gated by the backend;
+the existing static generic-plan display remains visible. No future general
+registered-member feature is implemented or paywalled by this work.
+
+Task 06 adds 18 page/integration cases and 15 exact-money utility cases to the
+original 66 frontend tests. See [Task 06 verification](task06-verification.md).

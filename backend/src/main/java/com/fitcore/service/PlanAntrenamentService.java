@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class PlanAntrenamentService {
+    @Autowired private com.fitcore.membership.MembershipEligibility eligibility;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
 
@@ -45,6 +46,7 @@ public class PlanAntrenamentService {
         if (!hasActiveCollab) {
             throw ResourceAccess.denied();
         }
+        eligibility.require(request.getClientId(), com.fitcore.model.Entitlement.PERSONALIZED_TRAINING_PROGRAM);
 
         Client client = clientRepository.findById(request.getClientId())
                 .orElseThrow(ResourceAccess::denied);
@@ -79,6 +81,7 @@ public class PlanAntrenamentService {
 
     public PlanAntrenament getActivePlanForClient(Long clientId) {
         access.requireOwn("CLIENT", clientId);
+        eligibility.require(clientId, com.fitcore.model.Entitlement.PERSONALIZED_TRAINING_PROGRAM);
         return planAntrenamentRepository.findFirstByClientIdAndStatusOrderByDataCreareDesc(clientId, "Activ")
                 .orElse(null);
     }

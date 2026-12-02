@@ -47,6 +47,7 @@ are excluded from Git. No application or test command in this task uses them.
 | FITCORE_DEMO_REFERENCE_DATE | Empty uses initialization day; optional ISO date fixes fixture clock |
 | FITCORE_DEMO_DAYS | 365; range 1–365, two classes per day |
 | FITCORE_TIME_ZONE | Europe/Chisinau; demonstration clock zone |
+| FITCORE_LOCAL_MEMBERSHIPS_ENABLED | false in dev/test; explicit demo defaults true; enable only for local membership simulation, never payment-backed operation |
 
 The tracked .env.example is a reference template. Spring Boot does not
 automatically load .env files: set variables in PowerShell or your process
@@ -68,7 +69,7 @@ a demo seed ledger. Flyway creates flyway_schema_history and records versions,
 checksums and outcomes. Migrations run before JPA initializes. Hibernate validates
 the resulting mapped tables instead of altering them.
 
-Task 03 adds the Java V2 credential migration. Add V3 or later for new changes; never edit a
+Task 03 adds Java V2 credentials; Task 06 adds Java V3 membership terms. Add V4 or later for new changes; never edit a
 migration already applied to a persistent database. Automatic baseline and Flyway
 clean are disabled. Migration errors fail startup. Stop other application
 instances before migrating a file: Flyway's SQLite integration does not support
@@ -103,31 +104,32 @@ wall-clock times, not offset-bearing instants.
 - Subtype insert/update role checks and prevention of incompatible parent role edits.
 - Positive durations, capacities, exercise sets/repetitions, bounded available places,
   valid 0/1 flags, recognized status values and membership date ordering.
-- Nonnegative prices and physical measurements. Zero prices remain compatible with
-  the current offer service; zero measurements remain compatible with signup.
+- Exact integer RON prices, valid membership periods/states and nonoverlapping
+  OPEN periods (V3). New purchasable offers require positive prices; legacy zero
+  offers are preserved but archived for review. Zero measurements remain compatible with signup.
 - Indexes for role, date, owner, status and relationship queries.
 - Foreign keys enabled on every pooled connection and checked at pool startup.
 
 Historical invalid records are not copied or used to weaken these constraints.
 Deleting referenced records may now be rejected rather than creating orphans.
 
-## Constraints deliberately deferred
+## Constraint status and deliberately deferred work
 
 | Constraint | Why it needs a later coordinated change |
 | --- | --- |
 | Unique client/class reservation | Current service decrements capacity separately; a late uniqueness failure needs transactional rollback |
-| One active membership | Activation deactivates/inserts across separate repository transactions |
+| Membership interval overlap | Resolved in Task 06 by transactional operations and overlap triggers; adjacent future periods remain allowed |
 | One accepted coaching relationship | Acceptance updates multiple rows and lacks atomic transitions |
 | Unique pending client/trainer request | Request lifecycle, retry behavior and transitions must be defined together |
 | One active workout plan | Current creation leaves previous plans active; version/current-plan policy must change first |
 | Availability equals capacity minus reservations | Requires coordinated booking, cancellation and capacity changes |
 | Every base user must have a subtype at commit | JOINED inserts parent first; SQLite cannot express that conditional deferred assertion directly |
-| Email normalization, eligibility and lifecycle policies | Authentication, membership and coaching tasks must establish these rules |
+| Further booking/coaching lifecycle policies | Separate later tasks; email normalization and membership validity/entitlements are now implemented |
 
 Child-to-parent integrity and role compatibility are enforced now. Complete
 parent/subtype creation is covered by JPA persistence and tests, rather than a
-trigger that would reject valid intermediate JOINED inserts. Prices remain
-Double as in the current model; monetary redesign is outside Task 02.
+trigger that would reject valid intermediate JOINED inserts. Task 06 replaces
+the former Double prices with integer bani and a fixed RON currency.
 
 ## Synthetic demonstration data
 
@@ -139,7 +141,7 @@ unseeded domain tables cause a clear failure; no records are replaced.
 
 | Records | Default count |
 | --- | ---: |
-| Users | 7: four members, two trainers, one administrator |
+| Users | 8: five members, two trainers, one administrator; original IDs 1..7 retained |
 | Membership offers | 4: Basic 30 days, Full 90 days, VIP Annual 365 days, archived offer |
 | Client memberships | 5: three active, one expired, one historical |
 | Group classes | 732: two past and two per day for 365 days |
@@ -155,6 +157,7 @@ All accounts and names are synthetic. The account identifiers are:
 | CLIENT | member.pending@example.test |
 | CLIENT | member.basic@example.test |
 | CLIENT | member.expired@example.test |
+| CLIENT | member.none@example.test (fresh Task 06 demos only; no membership) |
 | ANTRENOR | trainer.one@example.test |
 | ANTRENOR | trainer.two@example.test |
 | ADMIN | admin@example.test |
@@ -273,3 +276,35 @@ Task 02 does not add authentication, authorization, transaction/concurrency
 policies, payment/reporting/notification features, or UI changes. Referential
 constraints may surface existing service defects rather than silently accepting
 inconsistent data. These remain later development work.
+
+## V3 membership upgrade and current guarantees
+
+Task 06 transactionally rebuilds only tipuri_abonament and abonamente_clienti,
+removes floating-price/active-flag persistence there, and adds offer_entitlements
+and membership_entitlements. Integer UTC epoch milliseconds represent access
+periods; membership validity no longer uses the old DATE/active-flag query.
+Class/plan/date representations elsewhere remain unchanged.
+
+V3 preserves existing IDs, FKs, numeric date instants and AUTOINCREMENT high-water
+marks. Decimal-to-bani conversion is HALF_UP. Unknown historical acquisition
+amounts remain null; observed legacy terms are explicitly estimated. Unknown
+legacy offer tiers receive no inferred benefits and require administrator review.
+Conflicting open legacy periods fail safely instead of selecting a winner.
+Migration tests verify repeat execution and rollback after table rebuild begins.
+
+Overlap triggers permit adjacent/nonoverlapping future OPEN periods while
+rejecting conflicts for the same client. Terms and terminal transitions are
+immutable; FKs/code/state/range constraints are tested independently of Hibernate.
+Replacement is transactional. Actual concurrent SQLite request tests verify
+acquisition, renewal and replacement invariants; booking allocation concurrency
+remains outside this change.
+
+Existing demo seed history still prevents reseeding: supported V2 demo copies
+upgrade without adding the new no-membership fixture or changing accounts.
+Fresh demos append member.none@example.test after the original seven IDs.
+Passwords remain encoded. Natural expiry leaves history intact and grants no
+current benefits, without a scheduler.
+
+See [membership lifecycle](membership-lifecycle.md) for full field, time,
+snapshot, error/API and local activation policies and [Task 06 verification](task06-verification.md)
+for supported-copy upgrade and historical database hash evidence.

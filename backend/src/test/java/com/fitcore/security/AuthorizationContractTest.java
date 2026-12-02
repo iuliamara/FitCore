@@ -88,7 +88,7 @@ class AuthorizationContractTest {
     }
     private JsonNode body(MvcResult result) throws Exception { return json.readTree(result.getResponse().getContentAsString()); }
     private Map<String, Object> classBody() { return new HashMap<>(Map.of("tip", "Contract fixture", "dataOra", "2035-04-05T10:00:00", "capacitateMaxima", 8)); }
-    private Map<String, Object> offerBody() { return new HashMap<>(Map.of("denumire", "Contract fixture", "pret", 0, "durataZile", 30, "beneficii", "Synthetic")); }
+    private Map<String, Object> offerBody() { return new HashMap<>(Map.of("denumire", "Contract fixture", "pretBani", 1999, "moneda", "RON", "entitlements", List.of("GYM_ACCESS"), "durataZile", 30, "beneficii", "Synthetic")); }
     private Map<String, Object> planBody(long client) { return new HashMap<>(Map.of("clientId", client, "tipPlan", "Contract fixture", "exercitii", List.of(Map.of("nume", "Synthetic exercise", "serii", 3, "repetari", 10)))); }
     private Map<String, Object> snapshot() {
         Map<String, Object> data = new TreeMap<>();
@@ -142,11 +142,11 @@ class AuthorizationContractTest {
             Arguments.of("ANTRENOR", "/api/clase", "{\"tip\":1,\"capacitateMaxima\":10,\"dataOra\":\"2035-01-01T10:00:00\"}"),
             Arguments.of("ANTRENOR", "/api/clase", "{\"tip\":\"Yoga\",\"capacitateMaxima\":10,\"dataOra\":[2035,1,1,10,0]}"),
             Arguments.of("ANTRENOR", "/api/clase", "{\"tip\":\"Yoga\",\"capacitateMaxima\":10,\"dataOra\":\"not-a-date\"}"),
-            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pret\":-1,\"durataZile\":30}"),
-            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pret\":1e999,\"durataZile\":30}"),
-            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pret\":\"1\",\"durataZile\":30}"),
-            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\" \",\"pret\":1,\"durataZile\":30}"),
-            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pret\":1,\"durataZile\":1.5}"),
+            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pretBani\":-1,\"durataZile\":30}"),
+            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pretBani\":1e999,\"durataZile\":30}"),
+            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pretBani\":\"1\",\"durataZile\":30}"),
+            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\" \",\"pretBani\":1,\"durataZile\":30}"),
+            Arguments.of("ADMIN", "/api/abonamente", "{\"denumire\":\"Offer\",\"pretBani\":1,\"durataZile\":1.5}"),
             Arguments.of("ANTRENOR", "/api/plans", "{\"clientId\":3,\"tipPlan\":\"Plan\",\"exercitii\":[]}"),
             Arguments.of("ANTRENOR", "/api/plans", "{\"clientId\":3,\"tipPlan\":\"Plan\",\"exercitii\":[null]}"),
             Arguments.of("ANTRENOR", "/api/plans", "{\"clientId\":3,\"tipPlan\":\"Plan\",\"exercitii\":[{\"nume\":\"Ex\",\"serii\":0,\"repetari\":10}]}"),
@@ -231,7 +231,7 @@ class AuthorizationContractTest {
         var registered = send(post("/api/auth/signup"), null, Map.of("nume", "Contract member", "email", UUID.randomUUID()+"@example.test", "password", PASSWORD), 201);
         var session = (MockHttpSession) registered.getRequest().getSession(); long actor = body(registered).get("id").asLong();
         send(get("/api/abonamente/client/"+actor+"/activ"), session, null, 204);
-        JsonNode membership = body(send(post("/api/abonamente/activeaza"), session, Map.of("tipId", 1), 200));
+        JsonNode membership = body(send(post("/api/abonamente/activeaza"), session, Map.of("tipId", 3), 200));
         assertFalse(membership.has("client")); assertTrue(membership.get("esteActiv").asBoolean());
         assertEquals(actor, jdbc.queryForObject("SELECT client_id FROM abonamente_clienti WHERE id=?", Long.class, membership.get("id").asLong()));
         long places = jdbc.queryForObject("SELECT locuri_disponibile FROM clase_grup WHERE id=1", Long.class);
@@ -257,6 +257,7 @@ class AuthorizationContractTest {
     @Test void owningTrainerCanAcceptAndRejectRequestsWithNoCallerControlledState() throws Exception {
         var registered = send(post("/api/auth/signup"), null, Map.of("nume", "Coaching contract", "email", UUID.randomUUID()+"@example.test", "password", PASSWORD), 201);
         var client = (MockHttpSession) registered.getRequest().getSession(); long clientId = body(registered).get("id").asLong();
+        send(post("/api/abonamente/activeaza"), client, Map.of("tipId", 3), 200);
         var trainer = login("ANTRENOR");
         long accepted = body(send(post("/api/colaborari/solicita"), client, Map.of("trainerId", 1), 200)).get("id").asLong();
         send(put("/api/colaborari/"+accepted+"/accept"), trainer, null, 200);
@@ -338,7 +339,7 @@ class AuthorizationContractTest {
             assertThrows(AccessDeniedException.class, () -> plans.createPlan(new PlanAntrenamentRequest()));
             assertThrows(AccessDeniedException.class, () -> auth.updateProfile(4L, new ProfileRequest()));
             assertThrows(AccessDeniedException.class, () -> beans.getBean(AntrenorService.class).syncAntrenoriTable());
-            assertEquals(4, memberships.getAllTipuri().size());
+            assertEquals(3, memberships.getAllTipuri().size()); // Archived offers are admin-only catalog entries.
         } finally { SecurityContextHolder.clearContext(); }
     }
     @Test void publicTargetErrorsAndDatabaseConflictsNeverExposeSql() throws Exception {

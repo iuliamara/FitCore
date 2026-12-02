@@ -33,14 +33,14 @@ class DemoDatabaseTest {
         try (var context = open(temporary, "demo", Map.of("fitcore.demo.password", DEMO_PASSWORD))) {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(Map.ofEntries(
-                    Map.entry("users", 7), Map.entry("clients", 4), Map.entry("antrenori", 2), Map.entry("staff", 1),
+                    Map.entry("users", 8), Map.entry("clients", 5), Map.entry("antrenori", 2), Map.entry("staff", 1),
                     Map.entry("tipuri_abonament", 4), Map.entry("abonamente_clienti", 5), Map.entry("clase_grup", 16),
                     Map.entry("rezervari", 23), Map.entry("colaborari", 4), Map.entry("plan_antrenament", 2),
                     Map.entry("exercitiu", 6), Map.entry("demo_seed_history", 1)), counts(jdbc));
-            assertEquals(7, jdbc.queryForObject("SELECT count(*) FROM users WHERE email LIKE '%@example.test'", Integer.class));
+            assertEquals(8, jdbc.queryForObject("SELECT count(*) FROM users WHERE email LIKE '%@example.test'", Integer.class));
             var encoder = context.getBean(org.springframework.security.crypto.password.PasswordEncoder.class);
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users WHERE parola=?", Integer.class, DEMO_PASSWORD));
-            assertEquals(7, jdbc.queryForObject("SELECT count(*) FROM users WHERE password_encoding='BCRYPT' AND password_reset_required=0", Integer.class));
+            assertEquals(8, jdbc.queryForObject("SELECT count(*) FROM users WHERE password_encoding='BCRYPT' AND password_reset_required=0", Integer.class));
             assertTrue(jdbc.queryForList("SELECT parola FROM users", String.class).stream()
                     .allMatch(hash -> encoder.matches(DEMO_PASSWORD, hash)));
             assertEquals(0, jdbc.queryForList("PRAGMA foreign_key_check").size());
@@ -62,7 +62,8 @@ class DemoDatabaseTest {
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM colaborari WHERE status='pending'", Integer.class));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM colaborari WHERE status='rejected'", Integer.class));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM tipuri_abonament WHERE este_activ=0", Integer.class));
-            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE este_activ=1", Integer.class));
+            long now=context.getBean(java.time.Clock.class).millis();
+            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE stare='OPEN' AND inceput_la<=? AND expira_la>?", Integer.class, now, now));
             assertTrue(context.getBean(ClasaGroupRepository.class).findAll().stream()
                     .anyMatch(c -> c.getDataOra().toLocalDate().equals(LocalDate.parse(REFERENCE_DATE))));
             assertTrue(context.getBean(PlanAntrenamentRepository.class).findAll().stream()
@@ -87,7 +88,7 @@ class DemoDatabaseTest {
             jdbc.update("UPDATE users SET parola=? WHERE id=(SELECT min(id) FROM clients)", changedHash);
             jdbc.update("UPDATE plan_antrenament SET tip_plan='Edited demo plan' WHERE id=(SELECT min(id) FROM plan_antrenament)");
             jdbc.update("UPDATE clase_grup SET tip='Edited demo class' WHERE id=(SELECT min(id) FROM clase_grup)");
-            jdbc.update("UPDATE abonamente_clienti SET este_activ=0 WHERE id=(SELECT min(id) FROM abonamente_clienti)");
+            jdbc.update("UPDATE abonamente_clienti SET stare='ENDED',incheiat_la=inceput_la WHERE id=(SELECT min(id) FROM abonamente_clienti)");
             jdbc.update("UPDATE rezervari SET status='arhivat' WHERE id=(SELECT max(id) FROM rezervari)");
         }
         // No password on restart: initialized demo accounts are never recreated or reset.
@@ -98,7 +99,7 @@ class DemoDatabaseTest {
             assertEquals(91.5, jdbc.queryForObject("SELECT greutate FROM clients ORDER BY id LIMIT 1", Double.class));
             assertEquals("Edited demo plan", jdbc.queryForObject("SELECT tip_plan FROM plan_antrenament ORDER BY id LIMIT 1", String.class));
             assertEquals("Edited demo class", jdbc.queryForObject("SELECT tip FROM clase_grup ORDER BY id LIMIT 1", String.class));
-            assertEquals(0, jdbc.queryForObject("SELECT este_activ FROM abonamente_clienti ORDER BY id LIMIT 1", Integer.class));
+            assertEquals("ENDED", jdbc.queryForObject("SELECT stare FROM abonamente_clienti ORDER BY id LIMIT 1", String.class));
             assertEquals("arhivat", jdbc.queryForObject("SELECT status FROM rezervari ORDER BY id DESC LIMIT 1", String.class));
             assertEquals(7, jdbc.queryForObject("SELECT days FROM demo_seed_history WHERE version=1", Integer.class));
         }

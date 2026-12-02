@@ -68,6 +68,18 @@ export const businessErrorMessage = (error, fallback) => ({
     RESOURCE_CONFLICT: 'Acțiunea nu poate fi finalizată deoarece există date asociate.',
     CLASS_FULL: 'Clasa este deja completă.',
     RESERVATION_ALREADY_EXISTS: 'Ești deja înscris la această clasă.',
+    MEMBERSHIP_REQUIRED: 'Ai nevoie de un abonament valabil pentru acest serviciu. Consultă pagina Abonament.',
+    MEMBERSHIP_EXPIRED: 'Abonamentul a expirat. Reînnoiește accesul din pagina Abonament.',
+    MEMBERSHIP_NOT_STARTED: 'Abonamentul nu a început încă. Accesul devine disponibil la începutul perioadei.',
+    MEMBERSHIP_ENDED: 'Abonamentul a fost încheiat. Consultă ofertele din pagina Abonament.',
+    ENTITLEMENT_REQUIRED: 'Abonamentul curent nu include acest serviciu. Consultă beneficiile ofertelor.',
+    MEMBERSHIP_ALREADY_EXISTS: 'Ai deja un abonament curent sau programat. Activarea inițială nu îl poate înlocui.',
+    MEMBERSHIP_SAME_OFFER: 'Acesta este deja planul curent. Folosește reînnoirea pentru o perioadă viitoare.',
+    MEMBERSHIP_TRANSITION_CONFLICT: 'Perioada a fost deja modificată sau are o reînnoire programată. Reîncarcă datele.',
+    MEMBERSHIP_CONFLICT: 'Abonamentul a fost modificat de o altă cerere. Reîncarcă datele înainte de a reîncerca.',
+    OFFER_UNAVAILABLE: 'Oferta nu mai este disponibilă pentru activări noi.',
+    OFFER_REVIEW_REQUIRED: 'Oferta necesită un preț pozitiv și beneficii structurate valide înainte de reactivare.',
+    LOCAL_SIMULATION_DISABLED: 'Simularea locală este dezactivată. Achiziția cu plată nu este încă disponibilă.',
 }[error?.response?.data?.error] || fallback);
 
 export const fetchCurrentAccount = async config => (await api.get('/auth/me', config)).data;
