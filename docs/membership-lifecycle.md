@@ -1,6 +1,9 @@
 # Membership lifecycle and entitlements
 
-Task 06 separates configurable offers from acquired access periods. Authentication roles and resource ownership remain independent prerequisites. There is no payment transaction, paid flag, Stripe identifier or billing ledger in this implementation.
+Task 06 separates configurable offers from acquired access periods. Authentication
+roles and resource ownership remain independent prerequisites. Task 07 adds a
+separate sandbox billing ledger and a private verified fulfillment boundary;
+membership terms and entitlement policy remain the shared access model.
 
 ## Model and historical terms
 
@@ -19,7 +22,13 @@ erDiagram
 
 Offer edits affect subsequent acquisitions/renewals only. A period's terms are copied, never read dynamically from the offer for eligibility or history. Archiving does not revoke acquired benefits or remove records. Names and free-text descriptions never decide runtime access.
 
-Sources are `LOCAL_SIMULATION`, `DEMO_SEED` and `LEGACY`. Captured new/demo conditions describe the selected offer, not proof of collected money. Legacy rows use `LEGACY_ESTIMATE`: only the offer terms visible at migration can be observed, so the historical acquisition amount is explicitly **null**. No financial history is reconstructed.
+Sources are `LOCAL_SIMULATION`, `DEMO_SEED`, `LEGACY` and `VERIFIED_BILLING`.
+Captured local/demo conditions describe the selected offer, not collected money.
+VERIFIED_BILLING is written only after canonical sandbox initial card payment
+verification, with separate SANDBOX_PAID facts; it is not production revenue.
+Legacy rows use `LEGACY_ESTIMATE`: only the offer terms visible at migration can
+be observed, so historical acquisition amount is explicitly **null**. No financial
+history is reconstructed.
 
 ## Exact money
 
@@ -48,7 +57,12 @@ Legacy conversion uses a documented one-time tier mapping: Basic/archived demo o
 
 ## Time and lifecycle policy
 
-Storage uses integer UTC epoch milliseconds. HTTP responses use ISO-8601 instants. New durations are fixed 24-hour days, not calendar months or recurring billing intervals. The injected Clock makes evaluation testable; demo reference-date settings can freeze it. UI time labels explicitly say UTC.
+Storage uses integer UTC epoch milliseconds. HTTP responses use ISO-8601 instants.
+Local simulation durations are fixed 24-hour days. Verified billing instead uses
+the canonical invoice line's actual period boundaries. Fixed offer days map
+explicitly to matching day/week recurring Prices, never silently to months/years.
+The injected Clock makes evaluation testable; demo reference-date settings can
+freeze it. UI time labels explicitly say UTC.
 
 An access period is valid exactly when persisted state is OPEN and `start <= now < expiration`. The start is inclusive; expiration is exclusive. The required benefit must be present in that period's snapshot. No scheduled expiry job or persistent active boolean is needed.
 
@@ -131,13 +145,20 @@ OfferResponse additionally supplies id, esteActiv, disponibil and necesitaRevizu
 
 Other errors include OFFER_UNAVAILABLE/OFFER_REVIEW_REQUIRED, MEMBERSHIP_ALREADY_EXISTS/MEMBERSHIP_SAME_OFFER/MEMBERSHIP_TRANSITION_CONFLICT/LOCAL_SIMULATION_DISABLED (409); malformed fields (400), protected overposting/ownership/role (403), missing public targets (404). Private missing/not-owned membership IDs both return 403.
 
-## Local simulation restriction and Task 07 handoff
+## Local simulation restriction
 
 `fitcore.membership.local-activation-enabled` / FITCORE_LOCAL_MEMBERSHIPS_ENABLED defaults to **false**. The explicit demo profile opts in by default; setting the environment variable false disables it even there. Development/test require explicit opt-in. The guard also requires a recognized local database environment; all lifecycle endpoints and the old alias use it.
 
-The UI obtains this capability from the server. When disabled it hides all simulation actions and says paid acquisition is not yet available. No frontend switch can enable the backend.
+The UI obtains this capability from the server. It hides simulation actions when
+disabled. Stripe-disabled environments show the offline availability message;
+Stripe-enabled environments expose only verified mapped recurring sandbox offers.
+No frontend switch can enable the backend.
 
-Task 07 must disable/remove these HTTP simulation endpoints and compatibility alias in payment-backed environments, add a verified billing source and replace the local-only grant boundary with trusted event processing. Do not call a client-selected activation method after a browser success redirect. Current sources are never evidence of revenue.
+Task 07 now disables these HTTP simulation endpoints and the compatibility alias
+whenever Stripe is enabled, even if the demo flag requests simulation. Optional
+sandbox billing adds VERIFIED_BILLING only through canonical initial payment
+verification. A browser success redirect never grants access. All older sources
+remain excluded from payment history and revenue.
 
 ## V3 migration and demo compatibility
 
@@ -148,3 +169,25 @@ Conflicting legacy open periods are refused with IDs for offline review, not arb
 Fresh demo data includes eight encoded synthetic accounts: the original seven IDs remain, followed by member.none@example.test without a membership. There are five membership examples: current, naturally expired and ended history, with Basic/Full/VIP/archived offers and explicit benefits. The one-time seed ledger remains version 1. Existing supported demo databases migrate without adding or replacing seed records.
 
 See [Task 06 verification](task06-verification.md) for fresh/upgrade, concurrency, runtime, browser and before/after historical database results, and [Stripe integration plan](stripe-integration-plan.md) for later billing work.
+
+## Task 07 verified initial acquisition
+
+The private BillingService.fulfillInitial operation is callable only after
+canonical initial invoice, subscription, Session, InvoicePayment, PaymentIntent
+and captured card Charge verification. It reuses AbonamentClient.capture,
+MembershipEligibility history, immutable snapshots, recognized benefits and the
+same overlap constraints. Membership and payment/attempt completion are atomic;
+it is not a second entitlement system or a public free grant endpoint.
+
+Existing valid or future local periods block initial Checkout. Expired history
+alone does not. No old period is relabelled, assigned a subscription or converted
+to a recurring contract. If a valid external payment conflicts with a concurrently
+created period, payment facts and a reconciliation hold are retained without
+conflicting access. Snapshot terms come from the durable purchase attempt even
+if the current offer has changed.
+
+The server forcibly disables all local free transitions when Stripe is enabled.
+Only the verified initial provider period is granted; subsequent renewal and
+subscription events are retained for Task 08. Legacy migration, plan changes and
+complete subscription cancellation remain undecided/unimplemented. See
+[Stripe Checkout](stripe-checkout.md) for APIs, setup, payment proof and recovery.

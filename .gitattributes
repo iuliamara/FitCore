@@ -3,3 +3,8 @@
 **/gradlew.bat text eol=crlf
 **/gradle-wrapper.properties text eol=lf
 *.jar binary
+
+# WSL entrypoints must survive Windows autocrlf checkouts.
+scripts/*.sh text eol=lf
+scripts/*.py text eol=lf
+scripts/environment-variables.txt text eol=lf

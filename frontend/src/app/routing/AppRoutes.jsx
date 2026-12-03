@@ -22,6 +22,7 @@ import AdminNotifications from '../../pages/AdminNotifications'
 import AdminReports from '../../pages/AdminReports'
 import Forbidden from '../../pages/Forbidden'
 import NotFound from '../../pages/NotFound'
+import CheckoutReturn from '../../billing/CheckoutReturn'
 
 export default function AppRoutes() {
   return <Routes>
@@ -41,6 +42,7 @@ export default function AppRoutes() {
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="profile" element={<Profile />} />
             <Route path="membership" element={<Subscription />} />
+            <Route path="checkout" element={<CheckoutReturn />} />
             <Route path="classes" element={<Schedule />} />
             <Route path="bookings" element={<Bookings />} />
             <Route path="trainers" element={<Trainers />} />

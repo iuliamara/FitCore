@@ -4,6 +4,7 @@ import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useFeedback } from '../hooks/useFeedback'
 import { entitlementLabels, formatMoney, parseRonToBani, moneyInput } from '../utils/membership'
 import api, { businessErrorMessage } from '../../api'
+import AdminStripeMapping from '../billing/AdminStripeMapping'
 
 const emptyForm = () => ({ denumire: '', pret: '', durataZile: '30', beneficii: '', entitlements: [] })
 export default function AdminSubscriptions() {
@@ -50,6 +51,7 @@ export default function AdminSubscriptions() {
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (loading) return <LoadingState />
   return <>
+    <AdminStripeMapping key={JSON.stringify(offers)} />
     <div className="page-header"><h2>Gestionare abonamente</h2>
       <button className="btn-primary" onClick={() => { setEditingId(null); setForm(emptyForm()); setShowForm(true); clearFeedback() }}>+ Adaugă tip nou</button>
     </div>

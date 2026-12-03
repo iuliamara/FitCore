@@ -408,7 +408,7 @@ new routes retain explicit filter roles and service ownership checks:
 The old POST /activeaza alias has the identical local-only guard and is temporary.
 FITCORE_LOCAL_MEMBERSHIPS_ENABLED defaults false in ordinary development/test;
 the explicitly selected demo profile opts in by default and can be disabled with
-false. This must remain disabled/removed in a future payment-backed environment.
+false. Task 07 additionally forces the guard off whenever Stripe is enabled.
 No caller can mark a period as paid or supply its price, benefits or lifecycle
 timestamps. Offer mutation remains ADMIN-only and uses exact integer bani/RON
 and recognized structured benefits. The old pret floating-point input is rejected.
@@ -424,3 +424,28 @@ SQLite interval conflicts. No new authentication mechanism, role hierarchy,
 password behavior, session/CORS policy or security bypass was introduced. See
 [membership lifecycle](membership-lifecycle.md) for current contracts and
 [Task 06 verification](task06-verification.md) for coverage and runtime results.
+
+## Task 07 billing security
+
+POST /api/billing/checkout and POST /attempts/{id}/refresh require CLIENT and
+CSRF; GET /attempts/{id} is CLIENT-owner-only. Private missing and not-owned
+attempts both return 403. Catalog is authenticated and minimizes nonadmin mapping
+data. Mapping writes and retained event retry are ADMIN-only with CSRF. Closed
+DTOs reject caller-selected account/Customer/Price/amount/redirect/payment flags;
+ordinary billing APIs use the existing strict query guard and safe errors.
+
+Only exact POST /api/billing/webhooks/stripe is anonymous and exempt from CSRF.
+The official SDK verifies the original body/signature with its default 300-second
+tolerance. Live events, Connect context and nonmatching snapshot API versions are
+rejected before persistence. Canonical objects are retrieved under an account-
+verified sandbox key; object test mode, Customer, attempt, subscription, invoice,
+Price, quantity, money and captured card proof must match before access. Metadata
+alone and browser redirects never authorize activation.
+
+Trusted return URLs are server configured. Both frontend and backend validate
+hosted Checkout URLs. Secrets are process-only, never API/browser/database fields;
+raw event payloads and provider exception messages are not retained/exposed.
+Existing session, password, role and cookie/CORS policies remain unchanged.
+See [Stripe Checkout](stripe-checkout.md) for account/secret setup, event recovery
+and explicit restrictions; [Task 07 verification](task07-verification.md) records
+the actual tests and pending external verification.

@@ -49,6 +49,10 @@ service-account*.json
 .ssh/
 .secrets/
 
+# Standard-library startup helper/test bytecode
+__pycache__/
+*.py[cod]
+
 # Logs and JVM diagnostics
 logs/
 *.log

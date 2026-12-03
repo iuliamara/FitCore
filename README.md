@@ -183,7 +183,122 @@ for actual tests, browser workflows, upgrade evidence and protected-file hashes.
 Payment-free acquisition/renewal/replacement/ending is disabled by default in
 development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
 disables it there too. The UI labels enabled actions as simulations, without
-payment confirmations. No Stripe integration or real payment processing exists.
+payment confirmations. Optional sandbox Stripe Checkout is now available as
+described below. Real payment processing remains disabled and unsupported.
+
+## Initial Stripe Checkout (Task 07)
+
+Stripe defaults to disabled. The backend pins the official stripe-java 34.2.0
+SDK and API version 2026-11-18.endive. Subscription-mode hosted Checkout supports
+one initial card purchase in an explicitly verified sandbox account. Members
+receive access only after canonical initial invoice, subscription and card
+payment verification. V4 adds durable customer, mapping, attempt, payment and
+webhook records; V1–V3 remain unchanged.
+
+See [Stripe Checkout](docs/stripe-checkout.md) for private environment setup,
+fixed-day recurring Price mappings, exact startup/API commands, webhook forwarding,
+recovery and manual sandbox checks. [Task 07 verification](docs/task07-verification.md)
+separates deterministic tests, offline browser/upgrade results and pending actual
+Stripe verification. No real sandbox payment was executed in this session.
+
+When Stripe is enabled, every payment-free local acquisition/replacement/renewal/
+ending operation is disabled on the server, including the compatibility alias.
+Existing local memberships retain their original access and history. Later
+renewals and subscription changes are retained as deferred events, without new
+access grants. This initial integration is not ready for production billing;
+Tasks 08 and 09 remain deferred.
+
+Run the complete checks from the root using JDK 21:
+
+~~~powershell
+.\backend\gradlew.bat -p backend test --no-daemon --console=plain
+.\backend\gradlew.bat -p backend clean build --no-daemon --console=plain
+npm.cmd run test:ci
+npm.cmd run lint -- --max-warnings 0 --report-unused-disable-directives
+npm.cmd run build
+~~~
+
+These tests use temporary SQLite databases and a controlled Stripe HTTP boundary;
+they require no Stripe credentials or Stripe connectivity. Dependency installation
+still needs the ordinary Gradle/npm registries on first use.
+
+## Persistent local startup (Task 07.1)
+
+Use PowerShell 7 on Windows and Ubuntu WSL for the Stripe listener. The private
+root .env is loaded only by the backend/listener launchers. It is never executed
+as shell code or read by the frontend. Process variables override file values;
+application defaults apply last. Direct Java/Gradle deployment and CI remain
+environment-only. The shared allowlist is scripts/environment-variables.txt.
+
+For a fresh checkout, create .env without overwriting an existing file:
+
+~~~powershell
+.\scripts\init-local-env.ps1
+~~~
+
+Edit .env privately: JDK 21, selected dev/demo profile, absolute matching database
+path and optional sandbox credentials. Keep existing sandbox database paths across
+restarts. An existing seeded demo needs no demo password. New files get a private
+Windows ACL; existing files are preserved. Plaintext credentials still require
+private local filesystem access. Never copy .env or listener readiness secrets
+into Git, screenshots or chat.
+
+Daily startup, each in its own terminal:
+
+~~~bash
+# Ubuntu WSL; mirrored networking is required for 127.0.0.1 forwarding.
+cd /mnt/c/ISS/gym-app
+bash scripts/start-stripe.sh
+~~~
+
+~~~powershell
+cd C:\ISS\gym-app
+.\scripts\start-backend.ps1
+~~~
+
+~~~powershell
+cd C:\ISS\gym-app
+.\scripts\start-frontend.ps1
+~~~
+
+Copy the listener's current whsec_ privately into .env before starting the backend.
+Its --latest readiness must report exactly 2026-11-18.endive; stop if it differs.
+The listener verifies account/test mode using the configured test key via
+STRIPE_API_KEY and never changes the saved CLI login or account API defaults.
+Frontend binds localhost:5173 strictly; its existing proxy stays 127.0.0.1:8081.
+
+After backend source changes, stop the backend (Ctrl+C), then rebuild/start:
+
+~~~powershell
+.\scripts\start-backend.ps1 -Rebuild
+# Or rebuild separately and use normal startup afterward:
+.\backend\gradlew.bat -p backend bootJar --no-daemon --console=plain
+# Optional checks without starting servers:
+.\scripts\start-backend.ps1 -Check
+.\scripts\start-frontend.ps1 -Check
+~~~
+
+Normal startup builds only if the JAR is missing. Launchers resolve the repository
+from their own location, preserve the database and return child exit codes without
+changing the caller's environment. -NoEnvFile bypasses local configuration for the
+backend; the WSL listener has --no-env-file. See [the full setup and recovery guide](docs/stripe-checkout.md#exact-local-sandbox-setup-manual-milestone)
+and [Task 07.1 verification](docs/task071-verification.md).
+
+Task 07.1 corrects the Endive creation parameter to allowed_payment_method_types;
+the response field remains payment_method_types. Existing failed attempts keep
+their Customer, UUID, snapshot and key. Never delete or rotate an ambiguous
+attempt. Actual sandbox payment/webhook/fulfillment verification remains pending.
+
+Additional offline startup/security tests (no new test libraries):
+
+~~~powershell
+.\scripts\tests\startup.tests.ps1 -Jdk21 $env:JAVA_HOME
+node --test scripts/tests/frontend-env.test.mjs
+~~~
+
+~~~bash
+python3 -m unittest discover -s scripts/tests -p listener_test.py -v
+~~~
 
 Record and compare both original database files before and after verification:
 

@@ -18,8 +18,10 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 /** Business endpoints only; Task 03 authentication and filter/CSRF errors stay unchanged. */
 @RestControllerAdvice(assignableTypes = {AbonamentController.class, ClasaGroupController.class,
-        RezervareController.class, ColaborareController.class, PlanAntrenamentController.class})
+        RezervareController.class, ColaborareController.class, PlanAntrenamentController.class, com.fitcore.billing.BillingController.class})
 public class BusinessExceptionHandler {
+    @ExceptionHandler(com.fitcore.billing.BillingFailure.class)
+    ResponseEntity<?> billing(com.fitcore.billing.BillingFailure failure) { return error(failure.status,failure.getMessage()); }
     @ExceptionHandler(MembershipException.class)
     ResponseEntity<?> membership(MembershipException failure) {
         return ResponseEntity.status(failure.status()).body(failure.required()==null
@@ -47,15 +49,20 @@ public class BusinessExceptionHandler {
     @ExceptionHandler(BusinessRuleException.class)
     ResponseEntity<?> business(BusinessRuleException failure) { return error(400, failure.getMessage()); }
     @ExceptionHandler(DataIntegrityViolationException.class)
-    ResponseEntity<?> conflict() { return error(409, "RESOURCE_CONFLICT"); }
+    ResponseEntity<?> conflict(jakarta.servlet.http.HttpServletRequest request) {
+        return request.getRequestURI().equals("/api/billing/webhooks/stripe")
+                ? error(503,"WEBHOOK_RETRY") : error(409,"RESOURCE_CONFLICT");
+    }
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<?> database(DataAccessException failure, jakarta.servlet.http.HttpServletRequest request) {
+        if (request.getRequestURI().equals("/api/billing/webhooks/stripe")) return error(503,"WEBHOOK_RETRY");
         // Hibernate's SQLite dialect can wrap FK constraints as JpaSystemException.
         // Classify the vendor's primary constraint code, never its message or SQL.
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && (sql.getErrorCode() & 255) == 19) return conflict();
+            if (cause instanceof SQLException sql && (sql.getErrorCode() & 255) == 19) return conflict(request);
             if (cause instanceof SQLException sql && java.util.Set.of(5,6).contains(sql.getErrorCode() & 255)
-                    && request.getRequestURI().startsWith("/api/abonamente")) return error(409, "MEMBERSHIP_CONFLICT");
+                    && (request.getRequestURI().startsWith("/api/abonamente") || request.getRequestURI().startsWith("/api/billing")))
+                return error(409,request.getRequestURI().startsWith("/api/abonamente")?"MEMBERSHIP_CONFLICT":"RESOURCE_CONFLICT");
         }
         return error(500, "INTERNAL_ERROR");
     }
@@ -63,10 +70,10 @@ public class BusinessExceptionHandler {
     ResponseEntity<?> unexpected(RuntimeException failure, jakarta.servlet.http.HttpServletRequest request) {
         // Transaction/EntityManager failures may not be translated to DataAccessException.
         // Only membership write contention is a predictable domain conflict here.
-        if (request.getRequestURI().startsWith("/api/abonamente")) {
+        if (request.getRequestURI().startsWith("/api/abonamente") || request.getRequestURI().startsWith("/api/billing")) {
             for (Throwable cause=failure; cause!=null; cause=cause.getCause()) {
                 if (cause instanceof SQLException sql && java.util.Set.of(5,6).contains(sql.getErrorCode() & 255))
-                    return error(409, "MEMBERSHIP_CONFLICT");
+                    return error(409,request.getRequestURI().startsWith("/api/abonamente")?"MEMBERSHIP_CONFLICT":"RESOURCE_CONFLICT");
             }
         }
         return error(500, "INTERNAL_ERROR");

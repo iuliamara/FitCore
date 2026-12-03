@@ -149,7 +149,7 @@ Subscription now loads available offers, current access, history and the server'
 eligibility/local-simulation capability. It renders immutable period terms,
 structured benefits, UTC boundaries and clearly labelled local simulation
 actions. When the server disables simulation, there are no acquisition actions
-and the UI states that paid acquisition is not yet available.
+and the UI states that paid acquisition is unavailable when Stripe is disabled.
 
 AdminSubscriptions accepts exact decimal text, converts to integer bani using
 BigInt and edits structured benefit checkboxes. Editing an offer affects future
@@ -164,3 +164,30 @@ registered-member feature is implemented or paywalled by this work.
 
 Task 06 adds 18 page/integration cases and 15 exact-money utility cases to the
 original 66 frontend tests. See [Task 06 verification](task06-verification.md).
+
+## Task 07 Checkout consumers
+
+The protected CLIENT route /member/checkout uses the existing AuthProvider and
+AppShell. Attempt IDs/return flags in a URL are untrusted; every GET/POST checks
+ownership on the backend. The page has an explicit Verifică plata action, no
+automatic polling, request cancellation on unmount, clear pending/failure/expired/
+reconciliation states and a fresh Subscription mount after confirmed completion.
+Returning through cancel does not assert that payment failed.
+
+Subscription reads /billing/catalog alongside membership resources. Stripe-enabled
+offers show recurring interval, exact price, sandbox labels and readiness. One
+pending request disables duplicate purchase actions; an existing attempt is
+resumed. The controlled checkoutNavigation boundary validates the Stripe hosted
+URL before navigation and is replaced only at that boundary in UI tests. No
+Stripe.js, frontend secret or custom card collection is added.
+
+AdminSubscriptions mounts a small ADMIN mapping form for Product/Price identifiers
+and explicit day/week terms. It displays verified/readiness/review state and safe
+errors; it does not expose credentials or introduce a payment dashboard.
+
+Stripe enabled hides every simulation action, even with a stale local capability
+response. Stripe disabled preserves prior authorized demo actions and labels.
+Twenty page tests and seven navigation tests extend the original 99 cases; the
+HTTP adapter and navigation boundary are controlled while the real provider,
+router and components run. See [Stripe Checkout](stripe-checkout.md) and
+[Task 07 verification](task07-verification.md).

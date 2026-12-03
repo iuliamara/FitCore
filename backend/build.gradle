@@ -29,6 +29,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.flywaydb:flyway-core'
+    implementation 'com.stripe:stripe-java:34.2.0'
     implementation 'org.xerial:sqlite-jdbc:3.45.2.0'
     implementation 'org.hibernate.orm:hibernate-community-dialects:6.4.4.Final'
 

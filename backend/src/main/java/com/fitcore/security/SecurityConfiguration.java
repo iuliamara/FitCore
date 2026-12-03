@@ -40,7 +40,8 @@ public class SecurityConfiguration {
     }
     @Bean SecurityFilterChain filterChain(HttpSecurity http, HttpSessionCsrfTokenRepository csrf,
             HttpSessionSecurityContextRepository contexts) throws Exception {
-        http.csrf(c -> c.csrfTokenRepository(csrf))
+        http.csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers(
+                new org.springframework.security.web.util.matcher.AntPathRequestMatcher("/api/billing/webhooks/stripe","POST")))
             .securityContext(c -> c.securityContextRepository(contexts).requireExplicitSave(true))
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .requestCache(c -> c.disable())
@@ -52,6 +53,11 @@ public class SecurityConfiguration {
             .logout(c -> c.logoutUrl("/api/auth/logout").invalidateHttpSession(true).clearAuthentication(true)
                 .deleteCookies("JSESSIONID").logoutSuccessHandler((req, res, auth) -> res.setStatus(204)))
             .authorizeHttpRequests(c -> c
+                .requestMatchers(HttpMethod.POST,"/api/billing/webhooks/stripe").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/billing/catalog").authenticated()
+                .requestMatchers(HttpMethod.POST,"/api/billing/checkout","/api/billing/attempts/*/refresh").hasRole("CLIENT")
+                .requestMatchers(HttpMethod.GET,"/api/billing/attempts/*").hasRole("CLIENT")
+                .requestMatchers(HttpMethod.POST,"/api/billing/offers/*/mapping","/api/billing/events/*/retry").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()

@@ -69,7 +69,8 @@ a demo seed ledger. Flyway creates flyway_schema_history and records versions,
 checksums and outcomes. Migrations run before JPA initializes. Hibernate validates
 the resulting mapped tables instead of altering them.
 
-Task 03 adds Java V2 credentials; Task 06 adds Java V3 membership terms. Add V4 or later for new changes; never edit a
+Task 03 adds Java V2 credentials; Task 06 adds Java V3 membership terms; Task 07
+adds Java V4 Stripe Checkout. Add V5 or later for new changes; never edit a
 migration already applied to a persistent database. Automatic baseline and Flyway
 clean are disabled. Migration errors fail startup. Stop other application
 instances before migrating a file: Flyway's SQLite integration does not support
@@ -308,3 +309,31 @@ current benefits, without a scheduler.
 See [membership lifecycle](membership-lifecycle.md) for full field, time,
 snapshot, error/API and local activation policies and [Task 06 verification](task06-verification.md)
 for supported-copy upgrade and historical database hash evidence.
+
+## V4 sandbox billing persistence
+
+Task 07 registers V4__stripe_checkout with an explicit checksum. It adds only
+billing_customers, billing_mappings, billing_attempts, billing_payments and
+billing_events, with FKs, exact positive integer RON amounts, valid states,
+unique external identifiers, one Customer per member/scope, one pending initial
+attempt per member/scope, and unique invoice/attempt/payment/subscription grants.
+Indexes support owner lookups and event recovery.
+
+V4 transactionally rebuilds the membership/entitlement tables only to extend the
+source CHECK with VERIFIED_BILLING, preserving rows, predecessor links, IDs,
+AUTOINCREMENT high-water mark, indexes, immutable-term and overlap triggers. It
+does not disable FKs, edit V1–V3, alter credentials, reseed supported demos or
+invent payments for historical periods. Hibernate still uses validate.
+
+Fresh initialization, V3→V4 upgrade/repeatability, actual application restart and
+SQLite constraints are tested. The supported Task 06 copy upgrade additionally
+compares every existing domain table's complete ordered contents before/after,
+with quick_check=ok, no FK violations and five empty new billing tables. The two
+original fitcore.db files are hash-only evidence, never runtime targets.
+
+Outgoing Stripe calls happen outside SQLite write transactions. Fulfillment
+atomically commits membership, benefit snapshot, initial payment and attempt;
+signed receipts are durable before processing and marked processed only afterward.
+Transient failures retain retry state. Later lifecycle events are deferred,
+not applied. See [Stripe Checkout](stripe-checkout.md) and
+[Task 07 verification](task07-verification.md) for precise guarantees and limits.

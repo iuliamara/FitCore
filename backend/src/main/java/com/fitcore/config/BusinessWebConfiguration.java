@@ -14,7 +14,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class BusinessWebConfiguration implements WebMvcConfigurer {
     private static final Set<Class<?>> BUSINESS = Set.of(AbonamentController.class, ClasaGroupController.class,
-            RezervareController.class, ColaborareController.class, PlanAntrenamentController.class);
+            RezervareController.class, ColaborareController.class, PlanAntrenamentController.class, com.fitcore.billing.BillingController.class);
     @Override public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {
             @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {

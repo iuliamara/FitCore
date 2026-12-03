@@ -8,7 +8,7 @@ import lombok.Data;
 @Entity @Table(name = "abonamente_clienti") @Data
 public class AbonamentClient {
     public enum Stare { OPEN, ENDED, REPLACED }
-    public enum Sursa { LEGACY, DEMO_SEED, LOCAL_SIMULATION }
+    public enum Sursa { LEGACY, DEMO_SEED, LOCAL_SIMULATION, VERIFIED_BILLING }
     public enum Termeni { CAPTURED, LEGACY_ESTIMATE }
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) @Column(columnDefinition = "INTEGER")
     private Long id;
