@@ -211,8 +211,9 @@ payment confirmations. With Stripe enabled, new administrator offers also create
 a sandbox Product and recurring Price. V4 stores the mapping and provisioning
 state. See [Stripe offer provisioning](docs/docker-development.md#verify-stripe-offer-provisioning).
 Members can select a mapped offer and open Stripe Hosted Checkout. V5 records
-the checkout attempt. Access still requires payment verification in a future step.
-See [Hosted Checkout verification](docs/docker-development.md#verify-stripe-hosted-checkout).
+the Checkout attempt. V6 records the first verified sandbox card payment and its
+membership period. See [Hosted Checkout verification](docs/docker-development.md#verify-stripe-hosted-checkout)
+and [initial fulfillment with the Compose listener](docs/docker-development.md#verify-initial-stripe-fulfillment).
 
 Record and compare both original database files before and after verification:
 

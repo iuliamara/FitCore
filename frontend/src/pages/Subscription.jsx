@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useCheckoutVerification } from '../hooks/useCheckoutVerification'
 import { useFeedback } from '../hooks/useFeedback'
 import { entitlementLabels, validityLabels, formatMoney, formatMembershipTime } from '../utils/membership'
 import { redirectToCheckout } from '../utils/checkout'
@@ -15,7 +16,7 @@ function HistoricalTerms({ membership }) {
   return <>{membership.termeni === 'LEGACY_ESTIMATE'
     ? <p>Condiții istorice estimate din oferta disponibilă la migrare; prețul achiziției nu a fost înregistrat.</p>
     : <p>Condiții păstrate pentru această perioadă: {formatMoney(membership.tip.pretBani, membership.tip.moneda)}.
-      {' '}Simulare locală; nu reprezintă o plată.</p>}</>
+      {membership.sursa === 'STRIPE' ? ' Plată verificată prin Stripe.' : ' Simulare locală; nu reprezintă o plată.'}</p>}</>
 }
 
 export default function Subscription() {
@@ -26,6 +27,7 @@ export default function Subscription() {
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [selectedOffer, setSelectedOffer] = useState(null)
   const [hasOpenCheckout, setHasOpenCheckout] = useState(false)
+  const [checkoutRevision, setCheckoutRevision] = useState(0)
   const submissionInFlight = useRef(false)
   const load = useCallback(async signal => {
     const [offers, current, history, eligibility] = await Promise.all([
@@ -41,11 +43,16 @@ export default function Subscription() {
   const checkoutReturn = search.get('checkout')
   const blocksCheckout = current || history.some(item => item.validitate === 'FUTURE')
   const hasPaidOffers = offers.some(offer => offer.disponibil && offer.checkoutAvailable)
+  const returned = checkoutReturn === 'returned'
+  const verification = useCheckoutVerification(hasPaidOffers || returned, returned, reload, checkoutRevision)
+  const verifyingPayment = verification.state === 'PENDING' ||
+    (returned && ['CHECKING', 'OPEN', 'CREATING'].includes(verification.state))
+  const paymentLocked = blocksCheckout || verifyingPayment || ['CHECKING', 'FULFILLED'].includes(verification.state)
   const hasSuccessor = Boolean(current && history.some(item => item.predecessorId === current.id))
-  const actionsDisabled = pending || checkoutBusy || hasSuccessor
+  const actionsDisabled = pending || checkoutBusy || hasSuccessor || verifyingPayment || verification.state === 'FULFILLED'
   const actionDescription = hasSuccessor ? 'scheduled-renewal' : undefined
   const simulate = async (action, payload) => {
-    if (submissionInFlight.current || hasSuccessor) return
+    if (submissionInFlight.current || actionsDisabled) return
     if (action === 'end' && !window.confirm('Închei acum perioada curentă de acces în simularea locală?')) return
 
     submissionInFlight.current = true
@@ -67,7 +74,7 @@ export default function Subscription() {
     }
   }
   const checkout = async (offer, cancel = false) => {
-    if (submissionInFlight.current || (!cancel && (!offer?.checkoutAvailable || !offer.disponibil || blocksCheckout))) return
+    if (submissionInFlight.current || (!cancel && (!offer?.checkoutAvailable || !offer.disponibil || paymentLocked))) return
     submissionInFlight.current = true
     setCheckoutBusy(true)
     clearFeedback()
@@ -76,6 +83,7 @@ export default function Subscription() {
       if (cancel) {
         await api.post('/abonamente/checkout/cancel')
         setHasOpenCheckout(false)
+        setCheckoutRevision(previous => previous + 1)
         setSearch(previous => {
           const next = new URLSearchParams(previous)
           next.delete('checkout')
@@ -89,6 +97,7 @@ export default function Subscription() {
       }
     } catch (failure) {
       if (['CHECKOUT_ALREADY_OPEN', 'CHECKOUT_BLOCKS_SIMULATION'].includes(failure.response?.data?.error)) setHasOpenCheckout(true)
+      if (failure.response?.data?.error === 'CHECKOUT_PENDING_VERIFICATION') setCheckoutRevision(previous => previous + 1)
       showError(businessErrorMessage(failure, 'Cererea Checkout nu a putut fi finalizată.'))
     } finally {
       if (!leaving) {
@@ -102,9 +111,16 @@ export default function Subscription() {
   return <>
     <div className="page-header"><h2>Abonamentul meu</h2><p className="subtitle">Perioade de acces, beneficii și oferte disponibile.</p></div>
     <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-    {checkoutReturn === 'returned' && <InlineAlert tone="info">Ai revenit din Stripe. Plata trebuie verificată înainte de activarea abonamentului.</InlineAlert>}
-    {checkoutReturn === 'canceled' && <InlineAlert tone="info">Ai revenit din Checkout. Poți relua plata sau închide sesiunea Stripe.</InlineAlert>}
-    {(checkoutReturn === 'canceled' || hasOpenCheckout) && <button type="button" className="btn-secondary"
+    {verifyingPayment && <InlineAlert tone="info">{verification.delayed
+      ? 'Verificarea plății durează mai mult. Poți verifica din nou starea fără să începi o altă plată.'
+      : 'Plata trebuie verificată înainte de activarea abonamentului.'}</InlineAlert>}
+    {verification.delayed && verification.state !== 'FULFILLED' && <button type="button" className="btn-secondary"
+      onClick={() => setCheckoutRevision(previous => previous + 1)}>Verifică din nou starea plății</button>}
+    {verification.state === 'FULFILLED' && <InlineAlert tone="success">Plata a fost verificată. Perioada achiziționată este în detaliile abonamentului.</InlineAlert>}
+    {returned && verification.state === 'NONE' && <InlineAlert tone="info">Nu există o plată în curs de verificare.</InlineAlert>}
+    {checkoutReturn === 'canceled' && !verifyingPayment && verification.state !== 'FULFILLED' &&
+      <InlineAlert tone="info">Ai revenit din Checkout. Poți relua plata sau închide sesiunea Stripe.</InlineAlert>}
+    {!verifyingPayment && verification.state !== 'FULFILLED' && (checkoutReturn === 'canceled' || hasOpenCheckout) && <button type="button" className="btn-secondary"
       disabled={pending || checkoutBusy} onClick={() => checkout(null, true)}>Închide sesiunea Checkout</button>}
     {checkoutBusy && <InlineAlert tone="info">Se procesează cererea Checkout…</InlineAlert>}
     {pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
@@ -117,7 +133,7 @@ export default function Subscription() {
         <p>Acces rămas: {Math.max(0, Math.ceil((Date.parse(current.dataExpirare) - Date.parse(eligibility.evaluatedAt)) / 86400000))} zile (aproximativ).</p>
         <Benefits codes={current.tip.entitlements} />
         <HistoricalTerms membership={current} />
-        {eligibility.localSimulationEnabled && <>
+        {eligibility.localSimulationEnabled && current.sursa !== 'STRIPE' && <>
           {hasSuccessor && <InlineAlert tone="info"><span id="scheduled-renewal">
             Ai deja o reînnoire programată pentru perioada curentă. Poți modifica abonamentul după ce începe perioada următoare.
           </span></InlineAlert>}
@@ -145,9 +161,9 @@ export default function Subscription() {
           {offer.checkoutAvailable && <>
             <p>{formatMoney(offer.pretBani, offer.moneda)} la fiecare {offer.durataZile} de zile. Abonamentul se reînnoiește automat.</p>
             <label><input type="radio" name="checkout-offer" checked={selectedOffer === offer.id}
-              disabled={Boolean(blocksCheckout || pending || checkoutBusy)} onChange={() => setSelectedOffer(offer.id)} /> Selectează {offer.denumire}</label>
+              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onChange={() => setSelectedOffer(offer.id)} /> Selectează {offer.denumire}</label>
             {selectedOffer === offer.id && <button type="button" className="btn-primary"
-              disabled={Boolean(blocksCheckout || pending || checkoutBusy)} onClick={() => checkout(offer)}>Plătește acum</button>}
+              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onClick={() => checkout(offer)}>Plătește acum</button>}
           </>}
           {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>
             : eligibility.localSimulationEnabled && <button type="button" className="btn-primary" disabled={actionsDisabled} aria-describedby={actionDescription}

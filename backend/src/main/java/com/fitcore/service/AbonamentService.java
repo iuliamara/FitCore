@@ -54,6 +54,8 @@ public class AbonamentService {
     }
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void cancelCheckout() { checkout.cancel(); }
+    @Transactional(readOnly = true)
+    public StripeCheckoutService.CheckoutStatus checkoutStatus() { return checkout.status(); }
     public MembershipResponse activeazaAbonament(MembershipActivationRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
         checkout.requireNoCheckout(client);
@@ -86,6 +88,7 @@ public class AbonamentService {
     public MembershipResponse endLocal(MembershipTransitionRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
         var old=owned(client,request.getMembershipId()); long now=clock.millis();
+        if (old.getSursa() == Sursa.STRIPE) throw new MembershipException(409,"STRIPE_MEMBERSHIP_MANAGED");
         if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
         old.setStare(Stare.ENDED); old.setIncheiatLa(Math.min(now,old.getExpiraLa()));

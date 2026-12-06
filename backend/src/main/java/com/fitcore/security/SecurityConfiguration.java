@@ -1,5 +1,6 @@
 package com.fitcore.security;
 
+import com.fitcore.stripe.StripeWebhookController;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -14,6 +15,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfException;
@@ -40,7 +42,8 @@ public class SecurityConfiguration {
     }
     @Bean SecurityFilterChain filterChain(HttpSecurity http, HttpSessionCsrfTokenRepository csrf,
             HttpSessionSecurityContextRepository contexts) throws Exception {
-        http.csrf(c -> c.csrfTokenRepository(csrf))
+        var stripeWebhook = new AntPathRequestMatcher(StripeWebhookController.PATH, "POST");
+        http.csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers(stripeWebhook))
             .securityContext(c -> c.securityContextRepository(contexts).requireExplicitSave(true))
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .requestCache(c -> c.disable())
@@ -52,6 +55,8 @@ public class SecurityConfiguration {
             .logout(c -> c.logoutUrl("/api/auth/logout").invalidateHttpSession(true).clearAuthentication(true)
                 .deleteCookies("JSESSIONID").logoutSuccessHandler((req, res, auth) -> res.setStatus(204)))
             .authorizeHttpRequests(c -> c
+                .requestMatchers(stripeWebhook).permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/abonamente/checkout/status").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/health/ready").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()

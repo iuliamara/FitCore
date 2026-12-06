@@ -18,7 +18,8 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 /** Business endpoints only; Task 03 authentication and filter/CSRF errors stay unchanged. */
 @RestControllerAdvice(assignableTypes = {AbonamentController.class, ClasaGroupController.class,
-        RezervareController.class, ColaborareController.class, PlanAntrenamentController.class})
+        RezervareController.class, ColaborareController.class, PlanAntrenamentController.class,
+        com.fitcore.stripe.StripeWebhookController.class})
 public class BusinessExceptionHandler {
     @ExceptionHandler(MembershipException.class)
     ResponseEntity<?> membership(MembershipException failure) {

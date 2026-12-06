@@ -262,14 +262,72 @@ metadata. Stripe Checkout creates its Customer when required by subscription
 mode. FitCore resolves ownership through the persisted attempt and member ID.
 [Stripe Checkout Session creation](https://docs.stripe.com/api/checkout/sessions/create)
 
-V5 keeps one unresolved attempt per member. FitCore resumes the original offer
+V5 keeps one Checkout slot per member. FitCore resumes the original offer
 after a transient creation failure using the same operation key. Known Sessions
 are checked with Stripe before reuse. An expired Session releases the slot, and
-a completed Session keeps it locked pending future fulfillment. A creation
+a completed Session keeps it locked through first payment verification. A creation
 whose Stripe ID is still unknown after 23 hours needs manual reconciliation.
 These guards cover attempts created by FitCore. They do not reconcile external
 subscriptions or release a completed attempt after a later cancellation in Stripe.
-The browser return only displays feedback. [Stripe Session expiration](https://docs.stripe.com/api/checkout/sessions/expire)
+The browser return displays feedback and reads FitCore's status only. [Stripe Session expiration](https://docs.stripe.com/api/checkout/sessions/expire)
+
+## Verify initial Stripe fulfillment
+
+Use the existing Compose volume, sandbox account/key and demo credentials.
+In private `.env.docker`, set `FITCORE_STRIPE_ENABLED=true` and keep
+`FITCORE_STRIPE_CHECKOUT_ORIGIN=http://localhost:5173`. Leave
+`FITCORE_STRIPE_WEBHOOK_SECRET` blank until you have the listener's secret.
+
+~~~powershell
+docker compose --env-file .env.docker --profile stripe-webhooks config --quiet
+docker compose --env-file .env.docker up -d --build --wait backend frontend
+docker compose --env-file .env.docker --profile stripe-webhooks up -d stripe-cli
+docker compose --env-file .env.docker --profile stripe-webhooks logs --tail 20 stripe-cli
+~~~
+
+Read the listener output privately. It contains the active `whsec_…` secret.
+Confirm it reports `2026-11-18.endive`, and copy the secret into
+`FITCORE_STRIPE_WEBHOOK_SECRET` in `.env.docker`. Use the listener secret rather
+than a dashboard endpoint secret. The official `stripe/stripe-cli:v1.56.0`
+image uses the same sandbox credential as the backend and forwards only
+`checkout.session.completed` over the Compose network. It publishes no ports.
+A restricted sandbox key needs access to Checkout Sessions, Subscriptions,
+Invoices, Invoice Payments, PaymentIntents and Charges, and permission to use
+the CLI listener. The backend uses the signed event for identity and retrieves
+payment evidence through its pinned Endive SDK, independently of event fields.
+
+~~~powershell
+docker compose --env-file .env.docker up -d --wait --force-recreate backend
+docker compose --env-file .env.docker exec -T backend sh -c 'test -n "$FITCORE_STRIPE_WEBHOOK_SECRET"'
+docker compose --env-file .env.docker --profile stripe-webhooks ps
+docker compose --env-file .env.docker logs --since 5m backend |
+  Select-String 'version.*6|Stripe sandbox verified'
+~~~
+
+1. Sign in at [http://localhost:5173](http://localhost:5173) with a demo member
+   who has no active or scheduled period and has not already completed Checkout.
+2. Select **FitCore V2 Test 001** in **Abonament** and open Checkout. Confirm
+   **19.99 RON every 30 days**, then submit one sandbox card payment using
+   [Stripe test card details](https://docs.stripe.com/testing).
+3. Expect either immediate confirmed activation or a pending message followed
+   by an automatic refresh. Verify the dates and benefits against the initial
+   invoice's subscription period. A browser refresh or repeated delivery
+   should still show exactly one purchased period.
+4. Check the listener privately for HTTP `204` on
+   `checkout.session.completed`. A signature or payment verification failure
+   returns a non-success status and leaves the attempt available for retry or
+   reconciliation. If the UI stops polling, use **Verifică din nou starea plății**.
+
+~~~powershell
+docker compose --env-file .env.docker --profile stripe-webhooks stop stripe-cli
+~~~
+
+V6 keeps the initial payment evidence and activation in one transaction. The
+completed Checkout continues to block another purchase for that member in
+this release, including after the first paid period expires. Renewal and
+cancellation fulfillment are outside this flow. Keep the listener running
+before submitting a test payment. The CLI is a development forwarder and does
+not replace durable production webhook delivery and retry configuration.
 
 ## Daily workflow
 
@@ -334,7 +392,7 @@ if ($backupExit -ne 0) { throw 'Backup copy failed.' }
 ## Verify the Compose setup
 
 Use the demo startup commands above. On a fresh volume, the log should show
-successful migrations V1 through V5 and demo fixture initialization. Both
+successful migrations V1 through V6 and demo fixture initialization. Both
 services should become `healthy`. The two readiness requests should return 200.
 
 ~~~powershell

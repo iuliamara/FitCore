@@ -22,7 +22,8 @@ class MembershipMigrationTest {
     JdbcTemplate jdbc;
     Flyway migration() {
         return Flyway.configure().dataSource(source).locations("classpath:db/migration")
-                .javaMigrations(new V2__secure_passwords(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10)),new V3__membership_terms())
+                .javaMigrations(new V2__secure_passwords(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10)),
+                        new V3__membership_terms(), new V6__stripe_initial_fulfillment())
                 .placeholders(Map.of("fitcore_environment","demo")).cleanDisabled(true).load();
     }
     void legacy() {
@@ -49,7 +50,7 @@ class MembershipMigrationTest {
         jdbc.update("UPDATE sqlite_sequence SET seq=70 WHERE name='tipuri_abonament'");
         jdbc.update("UPDATE sqlite_sequence SET seq=80 WHERE name='abonamente_clienti'");
         var identities=jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users");
-        assertEquals(3,migration().migrate().migrationsExecuted);
+        assertEquals(4,migration().migrate().migrationsExecuted);
         assertEquals(0,migration().migrate().migrationsExecuted);
         assertEquals(identities,jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users"));
         assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM tipuri_abonament",Integer.class));
@@ -73,6 +74,32 @@ class MembershipMigrationTest {
             assertEquals(2,count(context.getBean(JdbcTemplate.class),"abonamente_clienti"));
             assertEquals(1,count(context.getBean(JdbcTemplate.class),"users")); // No destructive reseed.
         }
+    }
+
+    @Test void v6PreservesExistingPredecessorsEntitlementsAndCheckoutAttempts() {
+        legacy(); offer(40,"Full","19.99");
+        jdbc.update("INSERT INTO abonamente_clienti VALUES(50,10,40,1000,2000,1)");
+        Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                .javaMigrations(new V2__secure_passwords(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10)),new V3__membership_terms())
+                .target("5").placeholders(Map.of("fitcore_environment","demo")).cleanDisabled(true).load().migrate();
+        jdbc.update("""
+                INSERT INTO abonamente_clienti(id,client_id,tip_id,inceput_la,expira_la,creat_la,stare,sursa,termeni,
+                    denumire_snapshot,pret_bani_snapshot,moneda_snapshot,durata_zile_snapshot,predecessor_id)
+                VALUES(51,10,40,2000,3000,1000,'OPEN','LOCAL_SIMULATION','CAPTURED','Full',1999,'RON',30,50)
+                """);
+        jdbc.update("INSERT INTO membership_entitlements VALUES(51,'GYM_ACCESS')");
+        jdbc.update("""
+                INSERT INTO stripe_checkout_attempts VALUES('persisted',10,40,'{}','acct_Fixture','price_Fixture',
+                    'http://localhost:5173',0,'OPEN','cs_test_Fixture')
+                """);
+        var periods = jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id");
+        var entitlements = jdbc.queryForList("SELECT * FROM membership_entitlements ORDER BY membership_id,code");
+        var attempts = jdbc.queryForList("SELECT * FROM stripe_checkout_attempts");
+        assertEquals(1, migration().migrate().migrationsExecuted);
+        assertEquals(periods, jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id"));
+        assertEquals(entitlements, jdbc.queryForList("SELECT * FROM membership_entitlements ORDER BY membership_id,code"));
+        assertEquals(attempts, jdbc.queryForList("SELECT * FROM stripe_checkout_attempts"));
+        assertTrue(jdbc.queryForList("PRAGMA foreign_key_check").isEmpty());
     }
     @Test void conflictingLegacyOpenPeriodsFailAtomicallyWithoutChoosingAnArbitraryWinner() {
         legacy(); offer(40,"Full","100");

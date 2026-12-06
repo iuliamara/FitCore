@@ -37,6 +37,16 @@ public class StripeOfferClient {
 
     boolean verified() { return verified; }
 
+    StripeInitialPayment initialPayment(String sessionId, String attemptId, String priceId, com.fitcore.dto.business.OfferResponse offer) {
+        if (!verified) throw new MembershipException(503, "STRIPE_WEBHOOK_UNAVAILABLE");
+        try {
+            return StripeInitialPayment.verify(client, sessionId, attemptId, priceId, offer);
+        } catch (StripeException | com.google.gson.JsonParseException failure) {
+            LOG.warn("Stripe initial payment lookup failed for attempt={}", attemptId);
+            throw new MembershipException(502, "STRIPE_PAYMENT_LOOKUP_FAILED");
+        }
+    }
+
     CheckoutSession createCheckout(String attemptId, String priceId, String origin) {
         if (!verified) throw new MembershipException(503, "CHECKOUT_UNAVAILABLE");
         String returnPage = origin + "/member/membership?checkout=";

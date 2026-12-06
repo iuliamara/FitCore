@@ -16,6 +16,7 @@ services:
       FITCORE_LOCAL_MEMBERSHIPS_ENABLED: ${FITCORE_DOCKER_LOCAL_MEMBERSHIPS_ENABLED:-false}
       FITCORE_STRIPE_ENABLED: ${FITCORE_STRIPE_ENABLED:-false}
       FITCORE_STRIPE_SECRET_KEY: ${FITCORE_STRIPE_SECRET_KEY:-}
+      FITCORE_STRIPE_WEBHOOK_SECRET: ${FITCORE_STRIPE_WEBHOOK_SECRET:-}
       FITCORE_STRIPE_ACCOUNT_ID: ${FITCORE_STRIPE_ACCOUNT_ID:-}
       FITCORE_STRIPE_CHECKOUT_ORIGIN: ${FITCORE_STRIPE_CHECKOUT_ORIGIN:-http://localhost:5173}
     ports:
@@ -73,6 +74,31 @@ services:
       timeout: 4s
       retries: 5
       start_period: 20s
+
+  stripe-cli:
+    image: stripe/stripe-cli:v1.56.0
+    profiles: [stripe-webhooks]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$STRIPE_API_KEY" in
+          sk_test_?*|rk_test_?*) ;;
+          *) echo "Stripe listener requires the FitCore sandbox key." >&2; exit 1 ;;
+        esac
+        exec /bin/stripe "$$@"
+      - stripe-cli
+    command: [listen, --latest, --events, checkout.session.completed, --forward-to, http://backend:8081/api/billing/webhooks/stripe]
+    environment:
+      STRIPE_API_KEY: ${FITCORE_STRIPE_SECRET_KEY:-}
+      STRIPE_DEVICE_NAME: fitcore-v2-compose
+      STRIPE_NO_AUTO_UPDATE: "1"
+    networks:
+      - application
+      - host-access
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   sqlite-v2:

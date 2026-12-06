@@ -55,6 +55,21 @@ public class StripeCheckoutService {
                 """, Long.class, client.accountId()));
     }
 
+    public CheckoutStatus status() {
+        long member = access.requireRole("CLIENT");
+        return jdbc.query("""
+                SELECT a.state,f.membership_id FROM stripe_checkout_attempts a
+                LEFT JOIN stripe_initial_fulfillments f ON f.attempt_id=a.id
+                WHERE a.member_id=? AND a.state<>'CLOSED'
+                """, (row, index) -> {
+            long membership = row.getLong(2);
+            if (!row.wasNull()) return new CheckoutStatus("FULFILLED", membership);
+            return new CheckoutStatus("COMPLETE".equals(row.getString(1)) ? "PENDING" : row.getString(1), null);
+        }, member).stream().findFirst().orElse(new CheckoutStatus("NONE", null));
+    }
+
+    public record CheckoutStatus(String state, Long membershipId) {}
+
     public String start(long offerId) {
         long member = access.requireRole("CLIENT");
         var stripeClient = configuredClient();

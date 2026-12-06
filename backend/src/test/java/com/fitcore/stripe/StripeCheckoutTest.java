@@ -10,8 +10,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitcore.membership.MembershipException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +44,8 @@ class StripeCheckoutTest {
     private static final String SESSION = "cs_test_CheckoutFixture";
     private static final String URL = "https://checkout.stripe.com/g/pay/" + SESSION + "#opaque%2Fstate";
     private static final String CHECKOUT = "/api/abonamente/checkout";
+    private static final String SIGNING_SECRET = "whsec_SyntheticFulfillmentFixture";
+    private static final long DAY = 86_400_000;
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final Path DATABASE = temporaryDatabase();
 
@@ -58,10 +66,14 @@ class StripeCheckoutTest {
         registry.add("fitcore.demo.days", () -> 2);
         registry.add("fitcore.database.connection-timeout-ms", () -> 1500);
         registry.add("fitcore.security.bcrypt-strength", () -> 10);
+        registry.add("fitcore.stripe.webhook-secret", () -> SIGNING_SECRET);
     }
 
     @BeforeEach
     void fixture() {
+        jdbc.update("DELETE FROM stripe_initial_fulfillments");
+        jdbc.update("DELETE FROM membership_entitlements WHERE membership_id IN (SELECT id FROM abonamente_clienti WHERE sursa='STRIPE')");
+        jdbc.update("DELETE FROM abonamente_clienti WHERE sursa='STRIPE'");
         jdbc.update("DELETE FROM stripe_checkout_attempts");
         jdbc.update("""
                 INSERT INTO stripe_offer_provisioning VALUES ('checkout-fixture',?,'[]',0,'READY',1,'prod_CheckoutFixture',?)
@@ -70,6 +82,120 @@ class StripeCheckoutTest {
         when(stripe.accountId()).thenReturn(ACCOUNT);
         when(stripe.verified()).thenReturn(true);
         when(stripe.createCheckout(anyString(), eq(PRICE), eq("http://localhost:5173"))).thenReturn(open());
+    }
+
+    @Test
+    void acceptsOnlySignedSandboxEventsAndIgnoresUnrelatedEvents() throws Exception {
+        String body = event("invoice.paid", "unused", "evt_Unrelated", false);
+        webhook(body, sign(body + "\n")).andExpect(status().isBadRequest());
+        webhook(body, sign(body)).andExpect(status().isNoContent());
+        String live = event("checkout.session.completed", "unused", "evt_Live", true);
+        webhook(live, sign(live)).andExpect(status().isBadRequest());
+        mvc.perform(get(CHECKOUT + "/status")).andExpect(status().isUnauthorized());
+        mvc.perform(post(StripeWebhookController.PATH + "/other")).andExpect(status().isForbidden());
+        verify(stripe, never()).initialPayment(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void signedConcurrentDeliveriesActivateOnlyOneMembershipFromTheStoredSnapshot() throws Exception {
+        var member = login("member.none@example.test");
+        start(member, 1).andExpect(status().isOk());
+        String attempt = attemptId();
+        long start = System.currentTimeMillis() - 3000;
+        var payment = paid(start);
+        when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any())).thenReturn(payment);
+        mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("OPEN"));
+        String body = event("checkout.session.completed", attempt, "evt_Concurrent", false);
+        String signature = sign(body);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> webhook(body, signature).andReturn().getResponse().getStatus());
+            var two = pool.submit(() -> webhook(body, signature).andReturn().getResponse().getStatus());
+            assertEquals(204, one.get());
+            assertEquals(204, two.get());
+        }
+        webhook(body, signature).andExpect(status().isNoContent());
+        assertEquals(1, countFulfillments());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE sursa='STRIPE'", Integer.class));
+        assertEquals(payment.end(), jdbc.queryForObject("SELECT expira_la FROM abonamente_clienti WHERE sursa='STRIPE'", Long.class));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM membership_entitlements e JOIN stripe_initial_fulfillments f ON f.membership_id=e.membership_id
+                WHERE e.code='GYM_ACCESS'
+                """, Integer.class));
+        mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("FULFILLED"));
+        mvc.perform(get(CHECKOUT + "/status").session(login("member.active@example.test")))
+                .andExpect(jsonPath("$.state").value("NONE"));
+    }
+
+    @Test
+    void paymentFailureAndPersistenceRollbackLeaveTheAttemptRetryable() throws Exception {
+        var member = login("member.none@example.test");
+        start(member, 1).andExpect(status().isOk());
+        String attempt = attemptId();
+        when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any()))
+                .thenThrow(new MembershipException(409, "STRIPE_PAYMENT_NOT_VERIFIED"))
+                .thenReturn(paid(System.currentTimeMillis() - 3000));
+        String body = event("checkout.session.completed", attempt, "evt_Retry", false);
+        webhook(body, sign(body)).andExpect(status().isConflict());
+        assertEquals(0, countFulfillments());
+        jdbc.execute("""
+                CREATE TRIGGER reject_test_fulfillment BEFORE INSERT ON stripe_initial_fulfillments
+                BEGIN SELECT RAISE(ABORT,'test rollback'); END
+                """);
+        try {
+            webhook(body, sign(body)).andExpect(status().isConflict());
+            assertEquals(0, countFulfillments());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE sursa='STRIPE'", Integer.class));
+            assertEquals("OPEN", jdbc.queryForObject("SELECT state FROM stripe_checkout_attempts", String.class));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_test_fulfillment");
+        }
+        webhook(body, sign(body)).andExpect(status().isNoContent());
+        assertEquals(1, countFulfillments());
+    }
+
+    @Test
+    void conflictingPeriodPreventsActivationAndRemainsRetryable() throws Exception {
+        var member = login("member.none@example.test");
+        start(member, 1).andExpect(status().isOk());
+        String attempt = attemptId();
+        long start = System.currentTimeMillis() - 3000;
+        when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any())).thenReturn(paid(start));
+        jdbc.update("""
+                INSERT INTO abonamente_clienti(client_id,tip_id,inceput_la,expira_la,creat_la,stare,sursa,termeni,
+                    denumire_snapshot,pret_bani_snapshot,moneda_snapshot,durata_zile_snapshot)
+                SELECT member_id,offer_id,?,?,?,'OPEN','LOCAL_SIMULATION','CAPTURED','Conflict fixture',1999,'RON',30
+                FROM stripe_checkout_attempts WHERE id=?
+                """, start, start + 30 * DAY, start, attempt);
+        try {
+            var body = event("checkout.session.completed", attempt, "evt_Conflict", false);
+            webhook(body, sign(body)).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("STRIPE_MEMBERSHIP_CONFLICT"));
+            assertEquals(0, countFulfillments());
+        } finally {
+            jdbc.update("DELETE FROM abonamente_clienti WHERE denumire_snapshot='Conflict fixture'");
+        }
+    }
+
+    private String attemptId() { return jdbc.queryForObject("SELECT id FROM stripe_checkout_attempts", String.class); }
+    private int countFulfillments() { return jdbc.queryForObject("SELECT count(*) FROM stripe_initial_fulfillments", Integer.class); }
+    private static StripeInitialPayment paid(long start) {
+        return new StripeInitialPayment("cus_Fixture", "sub_Fixture", "in_Fixture", "inpay_Fixture",
+                "pi_Fixture", "ch_Fixture", 1999, start + 2000, start, start + 30 * DAY);
+    }
+    private static String event(String type, String attempt, String event, boolean live) {
+        return """
+                {"id":"%s","object":"event","type":"%s","livemode":%s,"api_version":"2026-11-18.endive",
+                 "data":{"object":{"object":"checkout.session","id":"%s","client_reference_id":"%s"}}}
+                """.formatted(event, type, live, SESSION, attempt);
+    }
+    private static String sign(String body) throws Exception {
+        long now = Instant.now().getEpochSecond();
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(SIGNING_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return "t=" + now + ",v1=" + HexFormat.of().formatHex(mac.doFinal((now + "." + body).getBytes(StandardCharsets.UTF_8)));
+    }
+    private ResultActions webhook(String body, String signature) throws Exception {
+        return mvc.perform(post(StripeWebhookController.PATH).contentType("application/json")
+                .header("Stripe-Signature", signature).content(body.getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test

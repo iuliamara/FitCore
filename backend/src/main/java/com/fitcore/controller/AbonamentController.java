@@ -46,6 +46,10 @@ public class AbonamentController {
     public Map<String, String> checkout(@RequestBody MembershipActivationRequest request) {
         return Map.of("url", service.checkout(request));
     }
+    @GetMapping("/checkout/status")
+    public ResponseEntity<com.fitcore.stripe.StripeCheckoutService.CheckoutStatus> checkoutStatus() {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.checkoutStatus());
+    }
     @PostMapping("/checkout/cancel")
     public ResponseEntity<Void> cancelCheckout() {
         service.cancelCheckout();

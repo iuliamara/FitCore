@@ -14,6 +14,7 @@ describe('hosted membership Checkout', () => {
   let server
   beforeEach(() => {
     server = mockApi(accounts.CLIENT)
+    server.on('GET', '/abonamente/checkout/status', config => reply(config, { state: 'NONE' }))
     server.on('GET', '/abonamente/tipuri', config => reply(config, [offer, {
       ...offer, id: 22, denumire: 'Local only', checkoutAvailable: undefined,
     }]))
@@ -57,10 +58,31 @@ describe('hosted membership Checkout', () => {
   })
 
   it('shows pending verification on return without claiming payment or writing membership state', async () => {
+    server.on('GET', '/abonamente/checkout/status', config => reply(config, { state: 'OPEN' }))
     mount('?checkout=returned')
     expect(await screen.findByText(/Plata trebuie verificată/)).toBeVisible()
     expect(screen.getByText('Nu ai un abonament activ.')).toBeVisible()
     expect(server.requests.some(request => request.method === 'POST')).toBe(false)
+  })
+
+  it('polls pending Checkout and refreshes the purchased membership once the backend confirms it', async () => {
+    let confirmed = false
+    let checks = 0
+    server.on('GET', '/abonamente/checkout/status', config => {
+      confirmed = ++checks > 1
+      return reply(config, confirmed ? { state: 'FULFILLED', membershipId: 55 } : { state: 'PENDING' })
+    })
+    server.on('GET', '/abonamente/client/3/activ', config => confirmed
+      ? reply(config, { id: 55, tip: { ...offer, denumire: 'Purchased sandbox plan' }, sursa: 'STRIPE',
+        termeni: 'CAPTURED', dataActivare: '2031-04-04T12:00:00Z', dataExpirare: '2031-05-04T12:00:00Z' })
+      : reply(config, null, 204))
+    mount('?checkout=returned')
+    expect(await screen.findByText(/Plata trebuie verificată/)).toBeVisible()
+    expect(screen.getByRole('radio', { name: /FitCore fixture/ })).toBeDisabled()
+    expect(await screen.findByRole('heading', { name: 'Purchased sandbox plan' }, { timeout: 5000 })).toBeVisible()
+    expect(screen.getByText(/Plata a fost verificată/)).toBeVisible()
+    expect(checks).toBe(2)
+    expect(starts()).toHaveLength(0)
   })
 
   it('leaves cancellation to an explicit authenticated request', async () => {

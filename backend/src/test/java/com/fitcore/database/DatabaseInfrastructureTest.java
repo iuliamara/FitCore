@@ -32,8 +32,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(5, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("5", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(6, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("6", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -102,7 +102,7 @@ class DatabaseInfrastructureTest {
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
             assertEquals("price_Fixture", context.getBean(JdbcTemplate.class).queryForObject(
                     "SELECT stripe_price_id FROM stripe_offer_provisioning WHERE operation_id='fixture-operation'", String.class));
-            assertEquals(5, context.getBean(Flyway.class).info().applied().length);
+            assertEquals(6, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }
@@ -162,6 +162,7 @@ class DatabaseInfrastructureTest {
             assertEquals(0, upgrade.migrate().migrationsExecuted);
             assertEquals(1, count(jdbc, "users"));
             assertEquals(1, count(jdbc, "migration_probe"));
+            int successfulMigrations = upgrade.info().applied().length;
             Flyway broken = Flyway.configure().dataSource(context.getBean(DataSource.class))
                     .javaMigrations(context.getBeansOfType(org.flywaydb.core.api.migration.JavaMigration.class).values().toArray(org.flywaydb.core.api.migration.JavaMigration[]::new))
                     .locations("classpath:db/migration", "classpath:db/test-upgrade", "classpath:db/test-failure")
@@ -169,7 +170,7 @@ class DatabaseInfrastructureTest {
             assertThrows(FlywayException.class, broken::migrate);
             assertEquals(1, count(jdbc, "users"));
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE name='rollback_probe'", Integer.class));
-            assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+            assertEquals(successfulMigrations, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
         }
     }
 
