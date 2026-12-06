@@ -210,6 +210,9 @@ disables it there too. The UI labels enabled actions as simulations, without
 payment confirmations. With Stripe enabled, new administrator offers also create
 a sandbox Product and recurring Price. V4 stores the mapping and provisioning
 state. See [Stripe offer provisioning](docs/docker-development.md#verify-stripe-offer-provisioning).
+Members can select a mapped offer and open Stripe Hosted Checkout. V5 records
+the checkout attempt. Access still requires payment verification in a future step.
+See [Hosted Checkout verification](docs/docker-development.md#verify-stripe-hosted-checkout).
 
 Record and compare both original database files before and after verification:
 

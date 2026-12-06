@@ -221,6 +221,56 @@ attempt. The `Idempotency-Key` request header in DevTools contains that UUID.
 Save database copies in a private location and dispose of them when
 the verification is complete. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
 
+## Verify Stripe Hosted Checkout
+
+Keep the verified sandbox settings in your private `.env.docker`. Use
+`FITCORE_STRIPE_ENABLED=true`, `FITCORE_DOCKER_PROFILE=demo`, and
+`FITCORE_STRIPE_CHECKOUT_ORIGIN=http://localhost:5173`. Open FitCore using that
+exact origin so the login cookie is available when Stripe redirects you back.
+The only accepted HTTP origins are loopback addresses. A restricted sandbox key
+needs Checkout Sessions read and write access in addition to the earlier permissions.
+
+~~~powershell
+docker info --format '{{.OSType}} {{.ServerVersion}}'
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker up -d --build --wait backend frontend
+docker compose --env-file .env.docker logs backend | Select-String 'version.*5|Stripe sandbox verified'
+docker compose --env-file .env.docker ps
+~~~
+
+1. Sign in at [http://localhost:5173](http://localhost:5173) as
+   `member.none@example.test` with the demo password. Use a member without an
+   active or scheduled period and without a completed Checkout attempt.
+2. Open **Abonament**, select **FitCore V2 Test 001**, and check that the card
+   shows **19,99 RON** every **30 days**. Click **Plătește acum** once.
+3. Confirm the browser goes directly to `https://checkout.stripe.com/` and the
+   hosted sandbox page shows the exact **19.99 RON every 30 days** recurring terms
+   and card payment. Stop there. Leave the card fields empty and use Stripe's
+   return-to-FitCore link to test the cancellation message.
+4. On the cancellation return, verify that FitCore shows no new access period.
+   Before explicitly closing, paying for the same offer again should reopen
+   the existing payable Session. Return again and click **Închide sesiunea
+   Checkout** to expire it. Requesting the same offer after confirmed expiry
+   should create a different Session. Leave payment unsubmitted and close the
+   new Session as well.
+
+The backend sends `ui_mode=hosted_page`, uses the Endive
+`allowed_payment_method_types` card filter, and disables adaptive pricing to
+keep the Price in RON. It sends the stored recurring Price and uses the
+attempt UUID for `client_reference_id`, Stripe idempotency, and subscription
+metadata. Stripe Checkout creates its Customer when required by subscription
+mode. FitCore resolves ownership through the persisted attempt and member ID.
+[Stripe Checkout Session creation](https://docs.stripe.com/api/checkout/sessions/create)
+
+V5 keeps one unresolved attempt per member. FitCore resumes the original offer
+after a transient creation failure using the same operation key. Known Sessions
+are checked with Stripe before reuse. An expired Session releases the slot, and
+a completed Session keeps it locked pending future fulfillment. A creation
+whose Stripe ID is still unknown after 23 hours needs manual reconciliation.
+These guards cover attempts created by FitCore. They do not reconcile external
+subscriptions or release a completed attempt after a later cancellation in Stripe.
+The browser return only displays feedback. [Stripe Session expiration](https://docs.stripe.com/api/checkout/sessions/expire)
+
 ## Daily workflow
 
 ~~~powershell
@@ -284,7 +334,7 @@ if ($backupExit -ne 0) { throw 'Backup copy failed.' }
 ## Verify the Compose setup
 
 Use the demo startup commands above. On a fresh volume, the log should show
-successful migrations V1 through V4 and demo fixture initialization. Both
+successful migrations V1 through V5 and demo fixture initialization. Both
 services should become `healthy`. The two readiness requests should return 200.
 
 ~~~powershell

@@ -5,12 +5,18 @@ import com.fitcore.model.TipAbonament;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Product;
+import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.ProductCreateParams;
+import com.stripe.param.checkout.SessionCreateParams;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class StripeOfferClient {
+    private static final Logger LOG = LoggerFactory.getLogger(StripeOfferClient.class);
     private final StripeClient client;
     private final String accountId;
     private volatile boolean verified;
@@ -28,6 +34,79 @@ public class StripeOfferClient {
     String accountId() {
         return accountId;
     }
+
+    boolean verified() { return verified; }
+
+    CheckoutSession createCheckout(String attemptId, String priceId, String origin) {
+        if (!verified) throw new MembershipException(503, "CHECKOUT_UNAVAILABLE");
+        String returnPage = origin + "/member/membership?checkout=";
+        var params = SessionCreateParams.builder()
+                .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
+                .setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)
+                .addAllowedPaymentMethodType(SessionCreateParams.AllowedPaymentMethodType.CARD)
+                .setAdaptivePricing(SessionCreateParams.AdaptivePricing.builder().setEnabled(false).build())
+                .addLineItem(SessionCreateParams.LineItem.builder().setPrice(priceId).setQuantity(1L).build())
+                .setClientReferenceId(attemptId).putMetadata("fitcore_checkout_attempt", attemptId)
+                .setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
+                        .putMetadata("fitcore_checkout_attempt", attemptId).build())
+                .setSuccessUrl(returnPage + "returned").setCancelUrl(returnPage + "canceled").build();
+        return checkoutSession("create", attemptId, null, () -> client.v1().checkout().sessions().create(params,
+                RequestOptions.builder().setIdempotencyKey("fitcore-v2-checkout-" + attemptId).build()));
+    }
+
+    CheckoutSession checkoutStatus(String attemptId, String sessionId) {
+        if (!verified) throw new MembershipException(503, "CHECKOUT_UNAVAILABLE");
+        return checkoutSession("retrieve", attemptId, sessionId, () -> client.v1().checkout().sessions().retrieve(sessionId));
+    }
+
+    CheckoutSession expireCheckout(String attemptId, String sessionId) {
+        if (!verified) throw new MembershipException(503, "CHECKOUT_UNAVAILABLE");
+        return checkoutSession("expire", attemptId, sessionId, () -> {
+            try {
+                return client.v1().checkout().sessions().expire(sessionId);
+            } catch (StripeException failure) {
+                // Checkout may have completed or expired after the preceding retrieval.
+                Session current = client.v1().checkout().sessions().retrieve(sessionId);
+                if (current == null || "open".equals(current.getStatus())) throw failure;
+                return current;
+            }
+        });
+    }
+
+    private static CheckoutSession checkoutSession(String operation, String attemptId, String expectedId, SessionRequest request) {
+        Session session;
+        try {
+            session = request.execute();
+        } catch (StripeException failure) {
+            throw checkoutFailure(operation, attemptId, "sdk_request", failure.getStatusCode());
+        } catch (com.google.gson.JsonParseException failure) {
+            throw checkoutFailure(operation, attemptId, "sdk_decode", null);
+        }
+        String failure = invalidSession(session, attemptId, expectedId);
+        if (failure != null) throw checkoutFailure(operation, attemptId, failure, null);
+        return new CheckoutSession(session.getId(), session.getStatus(), session.getUrl());
+    }
+
+    private static String invalidSession(Session session, String attemptId, String expectedId) {
+        if (session == null) return "missing_session";
+        if (!Boolean.FALSE.equals(session.getLivemode())) return "sandbox_mode";
+        if (!"subscription".equals(session.getMode())) return "checkout_mode";
+        if (!validId(session.getId(), "cs_test_") || (expectedId != null && !expectedId.equals(session.getId()))) return "session_id";
+        if (!attemptId.equals(session.getClientReferenceId())) return "client_reference";
+        String status = session.getStatus();
+        if (status == null || !Set.of("open", "complete", "expired").contains(status)) return "session_status";
+        if ("open".equals(status) && !HostedCheckoutLinks.stripeHosted(session.getUrl(), session.getId())) return "redirect_url";
+        return null;
+    }
+
+    private static MembershipException checkoutFailure(String operation, String attemptId, String stage, Integer status) {
+        LOG.warn("Stripe Checkout response processing failed: operation={} attempt={} stage={} httpStatus={}",
+                operation, attemptId, stage, status);
+        return new MembershipException(502, "CHECKOUT_PROVIDER_FAILED");
+    }
+
+    @FunctionalInterface
+    private interface SessionRequest { Session execute() throws StripeException; }
 
     Mapping provision(TipAbonament offer, String operationId) {
         if (!verified) throw new MembershipException(503, "STRIPE_PROVISIONING_FAILED");
@@ -67,4 +146,5 @@ public class StripeOfferClient {
     }
 
     record Mapping(String productId, String priceId) {}
+    record CheckoutSession(String id, String status, String url) {}
 }

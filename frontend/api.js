@@ -86,6 +86,17 @@ export const businessErrorMessage = (error, fallback) => ({
     OFFER_PROVISIONING_SAVE_FAILED: 'Oferta nu a putut fi salvată local. Reîncearcă cu aceleași date pentru a păstra aceeași operațiune Stripe.',
     OFFER_PROVISIONING_REVIEW: 'Cererea Stripe este prea veche pentru o reîncercare automată. Verifică produsele și prețurile din sandbox.',
     OFFER_STRIPE_MANAGED: 'Oferta este asociată cu Stripe. Editarea, arhivarea și reactivarea ei vor fi disponibile într-o etapă viitoare.',
+    CHECKOUT_UNAVAILABLE: 'Plata prin Stripe este momentan indisponibilă.',
+    CHECKOUT_OFFER_UNAVAILABLE: 'Oferta selectată nu este disponibilă pentru plată.',
+    CHECKOUT_MEMBERSHIP_EXISTS: 'Ai deja o perioadă de abonament activă sau programată.',
+    CHECKOUT_ALREADY_OPEN: 'Ai deja o sesiune Checkout deschisă. O poți închide înainte să alegi altă ofertă.',
+    CHECKOUT_PENDING_VERIFICATION: 'O sesiune Checkout a fost finalizată în Stripe și așteaptă verificarea plății.',
+    CHECKOUT_BLOCKS_SIMULATION: 'Închide sesiunea Checkout înainte de a simula un abonament.',
+    CHECKOUT_RETRY_ORIGINAL: 'Reîncearcă plata pentru oferta inițială pentru a recupera sesiunea Checkout.',
+    CHECKOUT_EXPIRED: 'Sesiunea Checkout a expirat. Încearcă din nou.',
+    CHECKOUT_STATE_CHANGED: 'Sesiunea Checkout s-a schimbat. Încearcă din nou.',
+    CHECKOUT_REVIEW_REQUIRED: 'Sesiunea de plată necesită verificare înainte de a continua.',
+    CHECKOUT_PROVIDER_FAILED: 'Stripe nu a putut procesa cererea. Încearcă din nou.',
     LOCAL_SIMULATION_DISABLED: 'Simularea locală este dezactivată. Achiziția cu plată nu este încă disponibilă.',
 }[error?.response?.data?.error] || fallback);
 

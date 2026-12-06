@@ -8,6 +8,7 @@ import com.fitcore.repository.*;
 import com.fitcore.security.BusinessRequests;
 import com.fitcore.security.ResourceAccess;
 import com.fitcore.stripe.StripeOfferProvisioning;
+import com.fitcore.stripe.StripeCheckoutService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,21 +30,33 @@ public class AbonamentService {
     private final LocalMembershipPolicy local;
     private final Clock clock;
     private final StripeOfferProvisioning provisioning;
+    private final StripeCheckoutService checkout;
     public AbonamentService(TipAbonamentRepository offers, AbonamentClientRepository memberships, ClientRepository clients,
             ResourceAccess access, BusinessRequests requests, MembershipEligibility eligibility, LocalMembershipPolicy local,
-            Clock clock, StripeOfferProvisioning provisioning) {
+            Clock clock, StripeOfferProvisioning provisioning, StripeCheckoutService checkout) {
         this.offers=offers; this.memberships=memberships; this.clients=clients; this.access=access;
         this.requests=requests; this.eligibility=eligibility; this.local=local; this.clock=clock;
         this.provisioning = provisioning;
+        this.checkout = checkout;
     }
     @Transactional(readOnly=true)
     public List<OfferResponse> getAllTipuri() {
         access.currentId();
         boolean admin=access.hasRole("ADMIN");
-        return offers.findAll().stream().filter(o->admin || o.disponibil()).map(OfferResponse::from).toList();
+        Set<Long> ready = access.hasRole("CLIENT") ? checkout.readyOfferIds() : Set.of();
+        return offers.findAll().stream().filter(o->admin || o.disponibil())
+                .map(offer -> OfferResponse.from(offer, ready.contains(offer.getId()))).toList();
     }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String checkout(MembershipActivationRequest request) {
+        access.requireRole("CLIENT"); requests.validate(request);
+        return checkout.start(request.getTipId());
+    }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void cancelCheckout() { checkout.cancel(); }
     public MembershipResponse activeazaAbonament(MembershipActivationRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        checkout.requireNoCheckout(client);
         var offer=available(request.getTipId());
         long now=clock.millis();
         if (eligibility.history(client).stream().anyMatch(m->m.getStare()==Stare.OPEN && m.getExpiraLa()>now))
@@ -52,6 +65,7 @@ public class AbonamentService {
     }
     public MembershipResponse replaceLocal(MembershipReplacementRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        checkout.requireNoCheckout(client);
         var old=owned(client,request.getMembershipId());
         long now=clock.millis();
         if (!MembershipEligibility.valid(old,now) || memberships.existsByPredecessorId(old.getId()))
@@ -63,6 +77,7 @@ public class AbonamentService {
     }
     public MembershipResponse renewLocal(MembershipTransitionRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
+        checkout.requireNoCheckout(client);
         var old=owned(client,request.getMembershipId()); long now=clock.millis();
         if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");

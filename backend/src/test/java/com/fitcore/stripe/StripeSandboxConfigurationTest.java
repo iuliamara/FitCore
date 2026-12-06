@@ -193,6 +193,68 @@ class StripeSandboxConfigurationTest {
         verify(http, times(3)).request(any());
     }
 
+    @Test
+    void createsHostedEndiveCheckoutUsingOnlyStoredPriceAndCard() throws Exception {
+        HttpClient http = mock(HttpClient.class, CALLS_REAL_METHODS);
+        String attempt = "6b83159b-aafc-47b6-a89a-7890b88e4660";
+        String hosted = "https://checkout.stripe.com/g/pay/cs_test_Synthetic#fidSynthetic%2Fopaque|state";
+        doAnswer(call -> {
+            StripeRequest request = call.getArgument(0);
+            return switch (request.url().getPath()) {
+                case "/v1/account" -> accountResponse(ACCOUNT);
+                case "/v1/balance" -> response(200, "{\"object\":\"balance\",\"livemode\":false}");
+                case "/v1/checkout/sessions" -> {
+                    assertThat(request.method()).isEqualTo(RequestMethod.POST);
+                    assertThat(request.headers().firstValue("Stripe-Version")).contains("2026-11-18.endive");
+                    assertThat(request.headers().firstValue("Idempotency-Key")).contains("fitcore-v2-checkout-" + attempt);
+                    String params = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request.params());
+                    assertThat(params).contains("\"mode\":\"subscription\"", "\"ui_mode\":\"hosted_page\"",
+                            "\"allowed_payment_method_types\":[\"card\"]", "\"price\":\"price_Stored\"", "\"quantity\":1",
+                            "\"adaptive_pricing\":{\"enabled\":false}", "\"client_reference_id\":\"" + attempt + "\"",
+                            "http://localhost:5173/member/membership?checkout=returned",
+                            "http://localhost:5173/member/membership?checkout=canceled")
+                            .doesNotContain("\"payment_method_types\"", "\"customer_creation\"", "\"unit_amount\"");
+                    yield response(200, """
+                            {"id":"cs_test_Synthetic","object":"checkout.session","livemode":false,
+                             "client_reference_id":"%1$s","metadata":{"fitcore_checkout_attempt":"%1$s"},
+                             "mode":"subscription","status":"open","ui_mode":"hosted_page","url":"%2$s",
+                             "adaptive_pricing":{"enabled":false},"allowed_payment_method_types":["card"],
+                             "amount_subtotal":1999,"amount_total":1999,"currency":"ron",
+                             "customer":null,"customer_creation":"always","customer_details":null,"invoice":null,
+                             "payment_intent":null,"payment_method_collection":"always","payment_method_types":["card"],
+                             "payment_status":"unpaid","subscription":null,"created":1796551200,"expires_at":1796637600,
+                             "success_url":"http://localhost:5173/member/membership?checkout=returned",
+                             "cancel_url":"http://localhost:5173/member/membership?checkout=canceled"}
+                            """.formatted(attempt, hosted));
+                }
+                default -> throw new AssertionError("Unexpected Stripe route");
+            };
+        }).when(http).request(any());
+        var catalog = new StripeOfferClient(client(http), ACCOUNT);
+        catalog.verifySandbox();
+        assertThat(catalog.createCheckout(attempt, "price_Stored", "http://localhost:5173").url()).isEqualTo(hosted);
+    }
+
+    @Test
+    void hostedCheckoutValidatesTheDestinationSeparatelyFromTheFragment() {
+        String id = "cs_test_Synthetic";
+        String host = "https://checkout.stripe.com";
+        String current = host + "/g/pay/" + id;
+        assertThat(HostedCheckoutLinks.stripeHosted(current + "#fidSynthetic%2Fopaque", id)).isTrue();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + "/c/pay/" + id + "#fidSynthetic|opaque", id)).isTrue();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + ":443/g/pay/" + id, id)).isTrue();
+        assertThat(HostedCheckoutLinks.stripeHosted(current + "#opaque\rstate", id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted("http://checkout.stripe.com/g/pay/" + id, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + ":444/g/pay/" + id, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + ".example.test/g/pay/" + id, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + "@example.test/g/pay/" + id, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted("https://@checkout.stripe.com/g/pay/" + id, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(host + "/other#" + current, id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(current, "cs_test_Different")).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(current + "Extra", id)).isFalse();
+        assertThat(HostedCheckoutLinks.stripeHosted(current + "/extra", id)).isFalse();
+    }
+
     private StripeClient client(HttpClient http) {
         return StripeClient.builder().setApiKey(KEY).setMaxNetworkRetries(0).setHttpClient(http).build();
     }

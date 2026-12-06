@@ -49,7 +49,7 @@ class MembershipMigrationTest {
         jdbc.update("UPDATE sqlite_sequence SET seq=70 WHERE name='tipuri_abonament'");
         jdbc.update("UPDATE sqlite_sequence SET seq=80 WHERE name='abonamente_clienti'");
         var identities=jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users");
-        assertEquals(2,migration().migrate().migrationsExecuted);
+        assertEquals(3,migration().migrate().migrationsExecuted);
         assertEquals(0,migration().migrate().migrationsExecuted);
         assertEquals(identities,jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users"));
         assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM tipuri_abonament",Integer.class));

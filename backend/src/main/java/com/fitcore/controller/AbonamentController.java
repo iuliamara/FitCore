@@ -3,6 +3,7 @@ package com.fitcore.controller;
 import com.fitcore.dto.business.*;
 import com.fitcore.service.AbonamentService;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -41,6 +42,15 @@ public class AbonamentController {
     public List<MembershipResponse> history(@PathVariable Long clientId) { return service.getAbonamenteClient(clientId); }
     @GetMapping("/client/{clientId}/eligibilitate")
     public EligibilityResponse eligibility(@PathVariable Long clientId) { return service.getEligibility(clientId); }
+    @PostMapping("/checkout")
+    public Map<String, String> checkout(@RequestBody MembershipActivationRequest request) {
+        return Map.of("url", service.checkout(request));
+    }
+    @PostMapping("/checkout/cancel")
+    public ResponseEntity<Void> cancelCheckout() {
+        service.cancelCheckout();
+        return ResponseEntity.noContent().build();
+    }
     @PostMapping
     public OfferResponse add(@RequestBody OfferRequest request,
             @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
