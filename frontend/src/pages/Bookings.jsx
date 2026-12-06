@@ -11,12 +11,12 @@ function Bookings() {
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
 
   const load = useCallback(async signal => (await api.get('/rezervari/user/'+account.id, { signal })).data, [account.id])
-  const { data: activeBookings, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const { data: activeBookings, loading, error: loadError, reload } = useAsyncResource(load, [])
   const handleCancel = async id => {
     clearFeedback()
     try {
       await api.delete('/rezervari/'+id)
-      updateData(bookings => bookings.filter(booking => booking.id !== id))
+      await reload()
       showSuccess('Rezervarea a fost anulată.')
     } catch (error) { showError(businessErrorMessage(error, 'Rezervarea nu a putut fi anulată.')) }
   }

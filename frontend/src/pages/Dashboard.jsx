@@ -22,12 +22,12 @@ function Dashboard() {
     const today = new Date(); today.setHours(0, 0, 0, 0)
     return (response.data || []).filter(booking => booking.clasa && new Date(booking.clasa.dataOra) >= today)
   }, [user.id])
-  const { data: upcomingBookings, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const { data: upcomingBookings, loading, error: loadError, reload } = useAsyncResource(load, [])
   const handleCancel = async id => {
     clearFeedback()
     try {
       await api.delete('/rezervari/'+id)
-      updateData(bookings => bookings.filter(booking => booking.id !== id))
+      await reload()
       showSuccess('Rezervarea a fost anulată.')
     } catch (error) { showError(businessErrorMessage(error, 'Rezervarea nu a putut fi anulată.')) }
   }

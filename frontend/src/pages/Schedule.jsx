@@ -49,10 +49,16 @@ function Schedule() {
   const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
   const { allClasses, bookedIds } = data
   const handleReserve = async cls => {
+    if (loadingId !== null) return
     setLoadingId(cls.id); clearFeedback()
     try {
-      await api.post('/rezervari', { clasaId: cls.id })
-      updateData(previous => ({ ...previous, bookedIds: [...previous.bookedIds, cls.id] }))
+      const { data: reservation } = await api.post('/rezervari', { clasaId: cls.id })
+      const reservedClass = reservation.clasa
+      updateData(previous => ({
+        ...previous,
+        allClasses: previous.allClasses.map(item => item.id === reservedClass.id ? reservedClass : item),
+        bookedIds: [...previous.bookedIds, reservedClass.id],
+      }))
       showSuccess(`Rezervare confirmată la ${cls.tip} — ${new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}!`)
     } catch (error) { showError(businessErrorMessage(error, 'Eroare la rezervare. Încearcă din nou.')) }
     finally { setLoadingId(null) }
@@ -179,7 +185,7 @@ function Schedule() {
                             className="btn-reserve"
                             style={{ width: 'auto', padding: '5px 14px', opacity: isLoading ? 0.7 : 1 }}
                             onClick={() => handleReserve(cls)}
-                            disabled={isLoading}
+                            disabled={loadingId !== null}
                           >
                             {isLoading ? '...' : 'Rezervă'}
                           </button>
