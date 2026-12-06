@@ -21,6 +21,13 @@ SQLite volume. The default `dev` profile starts with an empty database. See the
 reload, privacy settings, verification, and backups. The native toolchain and
 commands below are also supported.
 
+Stripe sandbox verification is off by default. To enable it, set the three
+`FITCORE_STRIPE_*` variables in your private `.env.docker` and run
+`docker compose --env-file .env.docker up -d --build --wait`. The backend checks
+the credential's account and balance mode before it becomes ready. See the
+[sandbox verification procedure](docs/docker-development.md#verify-the-stripe-sandbox)
+for the settings and an isolated verification command.
+
 ## Supported toolchain
 
 | Tool | Project requirement | Verified local version |
@@ -200,7 +207,7 @@ for actual tests, browser workflows, upgrade evidence and protected-file hashes.
 Payment-free acquisition/renewal/replacement/ending is disabled by default in
 development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
 disables it there too. The UI labels enabled actions as simulations, without
-payment confirmations. No Stripe integration or real payment processing exists.
+payment confirmations. Stripe integration currently covers sandbox verification only.
 
 Record and compare both original database files before and after verification:
 

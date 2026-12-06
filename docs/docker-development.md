@@ -83,6 +83,61 @@ watcher setting. Vite resolves `http://backend:8081` on the server side and prox
 browser requests under `/api` on the frontend origin, including cookies and CSRF
 headers. Native Vite continues to use `http://127.0.0.1:8081` by default.
 
+## Verify the Stripe sandbox
+
+Add these lines to your private `.env.docker` in the project root. Keep its
+existing settings and replace the placeholders with a key and the account ID
+from the intended Stripe sandbox. The verifier accepts `sk_test_` and `rk_test_`
+keys. A restricted key needs access to read its own account and balance.
+[Stripe API keys](https://docs.stripe.com/keys)
+
+~~~dotenv
+FITCORE_STRIPE_ENABLED=true
+FITCORE_STRIPE_SECRET_KEY=replace_with_your_sandbox_key
+FITCORE_STRIPE_ACCOUNT_ID=replace_with_your_sandbox_account_id
+~~~
+
+The pinned Stripe Java SDK is `34.2.0`, which sends API version
+`2026-11-18.endive`. On startup the backend retrieves the account authenticated
+by the key, compares its ID to the configured one, and requires the balance
+response to report `livemode: false`. Both calls are read-only and use HTTPS
+from the backend container. An invalid configuration or provider error stops
+startup with a sanitized message. The backend makes no Stripe calls when
+`FITCORE_STRIPE_ENABLED=false`. [Stripe Java SDK](https://stripe.dev/stripe-java/index.html) · [Stripe balance API](https://docs.stripe.com/api/balance/balance_retrieve)
+
+To verify alongside a running FitCore stack, use a unique Compose project and a
+one-off backend container. This uses a fresh SQLite volume and publishes no
+host ports. Wait for `Stripe sandbox verified (API 2026-11-18.endive).` in the
+terminal, then press Ctrl+C to stop the probe.
+
+~~~powershell
+$probe = 'fitcore-v2-stripe-check-' + [guid]::NewGuid().ToString('N')
+docker compose --env-file .env.docker -p $probe run --rm --build --no-deps -e SPRING_PROFILES_ACTIVE=dev -e FITCORE_DB_PATH=/var/lib/fitcore/data/fitcore-dev.db backend
+~~~
+
+For provider-side confirmation, check successful `GET /v1/account` and
+`GET /v1/balance` requests in the intended sandbox's request logs. [Stripe Workbench](https://docs.stripe.com/workbench)
+
+For daily use, start the usual stack with the private file and confirm the same
+message in the backend logs. `config --quiet` checks the Compose file without
+printing resolved values.
+
+~~~powershell
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker up -d --build --wait
+docker compose --env-file .env.docker logs backend | Select-String 'Stripe sandbox verified'
+~~~
+
+Compose passes these settings only to the backend runtime. The image build
+context excludes `.env.docker`. Docker engine access can reveal runtime values,
+so keep rendered Compose output and full container inspection output private.
+Run the credential isolation test from the project root. It uses synthetic
+values and needs the Compose CLI only.
+
+~~~powershell
+node --test tests/stripe-compose.test.mjs
+~~~
+
 ## Daily workflow
 
 ~~~powershell
@@ -175,14 +230,14 @@ runtime contains backend settings or its browser bundle contains Compose-only
 backend values. Validate the two final image filesystems without printing secrets.
 
 ~~~powershell
-docker compose exec -T frontend node -e 'if (Object.keys(process.env).some(key => /^(SPRING_|STRIPE_|FITCORE_(DOCKER_|DEMO_|DB_))/.test(key))) process.exit(1)'
+docker compose exec -T frontend node -e 'if (Object.keys(process.env).some(key => /^(SPRING_|STRIPE_|FITCORE_(DOCKER_|DEMO_|DB_|STRIPE_))/.test(key))) process.exit(1)'
 docker compose exec -T frontend npm run build
-docker compose exec -T frontend sh -ec 'if grep -REq "FITCORE_(DOCKER_DEMO_PASSWORD|DEMO_PASSWORD|DB_PATH)|http://backend:8081" frontend/dist; then exit 1; fi'
+docker compose exec -T frontend sh -ec 'if grep -REq "FITCORE_(DOCKER_DEMO_PASSWORD|DEMO_PASSWORD|DB_PATH|STRIPE_)|http://backend:8081" frontend/dist; then exit 1; fi'
 foreach ($service in @('backend', 'frontend')) {
     $image = docker compose images -q $service
     if ($LASTEXITCODE -ne 0 -or -not $image) { throw "Missing $service image." }
     $imageEnvironment = docker image inspect --format '{{json .Config.Env}}' $image | ConvertFrom-Json
-    if ($imageEnvironment -match '^(STRIPE_|FITCORE_(DOCKER_|DEMO_|DB_))') { throw "Unexpected runtime settings in the $service image." }
+    if ($imageEnvironment -match '^(STRIPE_|FITCORE_(DOCKER_|DEMO_|DB_|STRIPE_))') { throw "Unexpected runtime settings in the $service image." }
     docker run --rm --entrypoint sh $image -ec 'test -z "$(find /app -name node_modules -prune -o \( -name ".env" -o -name ".env.*" -o -name "*.db" -o -name "*.db-*" -o -name "*.sqlite*" \) -print -quit)"'
     if ($LASTEXITCODE -ne 0) { throw "Unexpected private file in the $service image." }
 }
