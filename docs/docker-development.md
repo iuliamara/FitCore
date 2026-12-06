@@ -138,6 +138,89 @@ values and needs the Compose CLI only.
 node --test tests/stripe-compose.test.mjs
 ~~~
 
+## Verify Stripe offer provisioning
+
+Keep the verified sandbox settings in your private `.env.docker`. If you use a
+restricted key, it needs Products and Prices write access for provisioning, plus
+the read permissions used at startup. Set `FITCORE_DOCKER_PROFILE=demo` and use
+the disposable password for your demo volume. [Stripe API keys](https://docs.stripe.com/keys)
+
+1. Rebuild and wait for the Docker backend.
+
+   ~~~powershell
+   docker compose --env-file .env.docker up -d --build --wait backend
+   docker compose --env-file .env.docker up -d --build --wait frontend
+   ~~~
+
+2. Sign in at [http://localhost:5173](http://localhost:5173) as
+   `admin@example.test`. Open **Abonamente**, select **Adaugă tip nou**, and
+   enter a unique name such as `FitCore V2 30 zile <timestamp>`. Enter `19,99`
+   RON, `30` days, a description, and at least one benefit. Submit and confirm
+   the offer appears in the FitCore administrator catalog.
+3. In the intended Stripe sandbox, open **Product catalogue** and search for
+   that exact name. Open its default Price and verify currency `RON`, unit
+   amount `1999` bani, interval `day`, and interval count `30`. Product and
+   Price metadata both identify the same `fitcore_operation` UUID. Record the
+   Product and Price IDs for the restart check.
+4. Restart the backend, sign in again, and verify the same offer still appears.
+
+   ~~~powershell
+   docker compose --env-file .env.docker restart backend
+   docker compose --env-file .env.docker up -d --wait
+   ~~~
+
+5. To verify the stored IDs directly, copy the **Compose V2 data directory**
+   while its backend is stopped, then query the demo copy with Python. Compare the
+   returned Product and Price IDs with Step 3. Use a fresh copy path for each run.
+
+   ~~~powershell
+   $offerName = Read-Host 'Exact offer name'
+   $copyDirectory = Join-Path $env:TEMP ('fitcore-v2-demo-' + [guid]::NewGuid().ToString('N'))
+   New-Item -ItemType Directory -Path $copyDirectory -ErrorAction Stop | Out-Null
+   $copy = Join-Path $copyDirectory 'fitcore-demo.db'
+   $container = docker compose --env-file .env.docker ps --all --quiet backend
+   if ($LASTEXITCODE -ne 0 -or -not $container) { throw 'Backend container not found.' }
+   docker compose --env-file .env.docker stop backend
+   if ($LASTEXITCODE -ne 0) { throw 'Backend did not stop.' }
+   try {
+       docker cp "${container}:/var/lib/fitcore/data/." $copyDirectory
+       if ($LASTEXITCODE -ne 0) { throw 'Database copy failed.' }
+       @'
+   import sqlite3, sys
+   from pathlib import Path
+   with sqlite3.connect(Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as db:
+       row = db.execute('''SELECT o.denumire, p.state, p.stripe_product_id, p.stripe_price_id,
+           o.pret_bani, o.durata_zile
+           FROM stripe_offer_provisioning p JOIN tipuri_abonament o ON o.id = p.offer_id
+           WHERE o.denumire = ?''', (sys.argv[2],)).fetchone()
+       assert row and row[1] == 'READY', 'No ready mapping found'
+       print(row)
+   '@ | python - $copy $offerName
+       if ($LASTEXITCODE -ne 0) { throw 'Mapping verification failed.' }
+   } finally {
+       docker compose --env-file .env.docker up -d --wait
+   }
+   ~~~
+
+FitCore sends one Product-create request with `default_price_data`, allowing
+the Product description and a recurring default Price in the same request.
+Stripe offers accept 1–1095 fixed days. Existing unmapped offers and local
+simulations retain their existing behavior. FitCore blocks local edits,
+archiving and reactivation of mapped offers until those actions can synchronize
+with Stripe. [Stripe Product creation](https://docs.stripe.com/api/products/create)
+
+V4 keeps failed or interrupted attempts in `PENDING` without publishing an
+offer. Keep the same tab and submit the same offer terms to retry. The browser
+reuses the operation UUID, and the backend reuses the Stripe idempotency key.
+The offer and its mapping become visible together after the local transaction
+commits. A lost response can be replayed and returns the original offer.
+After 23 hours an unfinished operation requires manual reconciliation. Stripe
+can cache a server error for the same key, so persistent errors also require
+checking the sandbox using the `fitcore_operation` UUID before starting a new
+attempt. The `Idempotency-Key` request header in DevTools contains that UUID.
+Save database copies in a private location and dispose of them when
+the verification is complete. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
+
 ## Daily workflow
 
 ~~~powershell
@@ -201,7 +284,7 @@ if ($backupExit -ne 0) { throw 'Backup copy failed.' }
 ## Verify the Compose setup
 
 Use the demo startup commands above. On a fresh volume, the log should show
-successful migrations V1, V2, and V3 and demo fixture initialization. Both
+successful migrations V1 through V4 and demo fixture initialization. Both
 services should become `healthy`. The two readiness requests should return 200.
 
 ~~~powershell

@@ -18,6 +18,7 @@ import com.stripe.net.HttpClient;
 import com.stripe.net.HttpHeaders;
 import com.stripe.net.StripeRequest;
 import com.stripe.net.StripeResponse;
+import com.fitcore.model.TipAbonament;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -152,6 +153,44 @@ class StripeSandboxConfigurationTest {
         assertThatThrownBy(() -> StripeSandboxConfiguration.verify(client(http), ACCOUNT))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("denied access")
                 .hasMessageNotContaining(KEY).hasNoCause();
+    }
+
+    @Test
+    void provisionsProductAndExactDailyPriceInOneSdkRequest() throws Exception {
+        HttpClient http = mock(HttpClient.class, CALLS_REAL_METHODS);
+        String operation = "23a98251-c037-4f4a-ab07-3fd34891a1ab";
+        doAnswer(call -> {
+            StripeRequest request = call.getArgument(0);
+            return switch (request.url().getPath()) {
+                case "/v1/account" -> accountResponse(ACCOUNT);
+                case "/v1/balance" -> response(200, "{\"object\":\"balance\",\"livemode\":false}");
+                case "/v1/products" -> {
+                    assertThat(request.method()).isEqualTo(RequestMethod.POST);
+                    assertThat(request.headers().firstValue("Idempotency-Key")).contains("fitcore-v2-offer-" + operation);
+                    String params = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request.params());
+                    assertThat(params).contains("\"name\":\"Day plan\"", "\"description\":\"Group sessions\"",
+                            "\"default_price_data\":", "\"currency\":\"ron\"", "\"unit_amount\":1999",
+                            "\"interval\":\"day\"", "\"interval_count\":30", "\"fitcore_source\":\"fitcore_v2\"",
+                            "\"fitcore_operation\":\"" + operation + "\"");
+                    yield response(200, """
+                            {"id":"prod_Synthetic","object":"product","livemode":false,
+                             "default_price":{"id":"price_Synthetic","object":"price","livemode":false,
+                             "product":"prod_Synthetic","currency":"ron","unit_amount":1999,
+                             "recurring":{"interval":"day","interval_count":30}}}
+                            """);
+                }
+                default -> throw new AssertionError("Unexpected Stripe route");
+            };
+        }).when(http).request(any());
+        var catalog = new StripeOfferClient(client(http), ACCOUNT);
+        catalog.verifySandbox();
+        var offer = new TipAbonament();
+        offer.setDenumire("Day plan");
+        offer.setBeneficii("Group sessions");
+        offer.setPretBani(1999L);
+        offer.setDurataZile(30);
+        assertThat(catalog.provision(offer, operation)).isEqualTo(new StripeOfferClient.Mapping("prod_Synthetic", "price_Synthetic"));
+        verify(http, times(3)).request(any());
     }
 
     private StripeClient client(HttpClient http) {

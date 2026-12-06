@@ -357,4 +357,32 @@ describe('membership pages with the actual provider, routes and API client', () 
     expect(screen.getByLabelText('Denumire')).toHaveValue('Exact offer')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Creează oferta' })).toBeEnabled())
   })
+
+  it('keeps the offer and its operation key on a Stripe failure and suppresses duplicate submits', async () => {
+    const first = deferred()
+    const operationIds = []
+    server.on('POST', '/abonamente', async (config, data) => {
+      operationIds.push(config.headers.get('Idempotency-Key'))
+      if (operationIds.length === 1) {
+        await first.promise
+        return reply(config, { error: 'STRIPE_PROVISIONING_FAILED' }, 502)
+      }
+      const saved = { ...data, id: 2, esteActiv: true, disponibil: true }
+      catalog = [...catalog, saved]
+      return reply(config, saved)
+    })
+    admin(); await fillOffer()
+    const submit = screen.getByRole('button', { name: 'Creează oferta' })
+    await userEvent.dblClick(submit)
+    expect(submit).toBeDisabled()
+    expect(operationIds).toHaveLength(1)
+    await act(async () => first.resolve())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Oferta nu a fost publicată')
+    expect(screen.getByLabelText('Denumire')).toHaveValue('Exact offer')
+    expect(submit).toBeEnabled()
+    await userEvent.click(submit)
+    expect(await screen.findByRole('cell', { name: 'Exact offer' })).toBeVisible()
+    expect(operationIds[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(operationIds).toEqual([operationIds[0], operationIds[0]])
+  })
 })

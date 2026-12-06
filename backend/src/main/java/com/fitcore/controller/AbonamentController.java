@@ -42,7 +42,10 @@ public class AbonamentController {
     @GetMapping("/client/{clientId}/eligibilitate")
     public EligibilityResponse eligibility(@PathVariable Long clientId) { return service.getEligibility(clientId); }
     @PostMapping
-    public OfferResponse add(@RequestBody OfferRequest request) { return service.addTipAbonament(request); }
+    public OfferResponse add(@RequestBody OfferRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
+        return service.addTipAbonament(request, operationId);
+    }
     @PutMapping("/{id}")
     public OfferResponse update(@PathVariable Long id, @RequestBody OfferRequest request) {
         return service.updateTipAbonament(id, request);

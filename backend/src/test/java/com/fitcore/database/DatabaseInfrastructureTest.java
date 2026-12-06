@@ -32,8 +32,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(3, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("3", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(4, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("4", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -86,6 +86,10 @@ class DatabaseInfrastructureTest {
             offer.setDurataZile(30);
             offer.setEsteActiv(true);
             context.getBean(TipAbonamentRepository.class).save(offer);
+            context.getBean(JdbcTemplate.class).update("""
+                    INSERT INTO stripe_offer_provisioning(operation_id,stripe_account_id,terms_json,created_at,state,offer_id,stripe_product_id,stripe_price_id)
+                    VALUES ('fixture-operation','acct_Fixture','[]',1,'READY',?,'prod_Fixture','price_Fixture')
+                    """, offer.getId());
             assertEquals(3, context.getBean(UserRepository.class).count());
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
             assertEquals(0, context.getBean(Flyway.class).migrate().migrationsExecuted);
@@ -96,7 +100,9 @@ class DatabaseInfrastructureTest {
             assertEquals(1, context.getBean(AntrenorRepository.class).count());
             assertEquals(1, count(context.getBean(JdbcTemplate.class), "staff"));
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
-            assertEquals(3, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("price_Fixture", context.getBean(JdbcTemplate.class).queryForObject(
+                    "SELECT stripe_price_id FROM stripe_offer_provisioning WHERE operation_id='fixture-operation'", String.class));
+            assertEquals(4, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }
@@ -163,7 +169,7 @@ class DatabaseInfrastructureTest {
             assertThrows(FlywayException.class, broken::migrate);
             assertEquals(1, count(jdbc, "users"));
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE name='rollback_probe'", Integer.class));
-            assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+            assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success=1", Integer.class));
         }
     }
 

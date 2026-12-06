@@ -207,7 +207,9 @@ for actual tests, browser workflows, upgrade evidence and protected-file hashes.
 Payment-free acquisition/renewal/replacement/ending is disabled by default in
 development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
 disables it there too. The UI labels enabled actions as simulations, without
-payment confirmations. Stripe integration currently covers sandbox verification only.
+payment confirmations. With Stripe enabled, new administrator offers also create
+a sandbox Product and recurring Price. V4 stores the mapping and provisioning
+state. See [Stripe offer provisioning](docs/docker-development.md#verify-stripe-offer-provisioning).
 
 Record and compare both original database files before and after verification:
 

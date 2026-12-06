@@ -23,7 +23,7 @@ class StripeSandboxConfiguration {
     private static final Logger LOG = LoggerFactory.getLogger(StripeSandboxConfiguration.class);
 
     @Bean
-    ApplicationRunner stripeSandboxVerification(Environment environment) {
+    StripeOfferClient stripeOfferClient(Environment environment) {
         Binder settings = Binder.get(environment);
         String secretKey;
         String expectedAccountId;
@@ -41,7 +41,12 @@ class StripeSandboxConfiguration {
                 .setReadTimeout(5000)
                 .setMaxNetworkRetries(0)
                 .build();
-        return arguments -> verify(client, expectedAccountId);
+        return new StripeOfferClient(client, expectedAccountId);
+    }
+
+    @Bean
+    ApplicationRunner stripeSandboxVerification(StripeOfferClient client) {
+        return arguments -> client.verifySandbox();
     }
 
     private static void validate(String secretKey, String expectedAccountId) {

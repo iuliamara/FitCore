@@ -256,6 +256,21 @@ class AuthorizationContractTest {
         assertEquals("pending", jdbc.queryForObject("SELECT status FROM colaborari WHERE id=?", String.class, coaching.get("id").asLong()));
         assertTrue(body(send(get("/api/colaborari/client/"+actor+"/pending-trainers"), session, null, 200)).toString().contains("2"));
     }
+    @Test void createsALocalOfferWithoutStripeOrAProvisioningRecord() throws Exception {
+        var terms = offerBody();
+        terms.put("durataZile", 1096);
+        String operation = UUID.randomUUID().toString();
+        var result = body(send(post("/api/abonamente").header("Idempotency-Key", operation), login("ADMIN"), terms, 200));
+        long offerId = result.required("id").asLong();
+        try {
+            assertTrue(result.required("disponibil").asBoolean());
+            assertEquals(1096, result.required("durataZile").asInt());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM stripe_offer_provisioning WHERE operation_id=?", Integer.class, operation));
+        } finally {
+            jdbc.update("DELETE FROM offer_entitlements WHERE offer_id=?", offerId);
+            jdbc.update("DELETE FROM tipuri_abonament WHERE id=?", offerId);
+        }
+    }
     @Test void trainerPlanCreationRequiresAcceptedRelationshipAndUsesOnlyServerIdentity() throws Exception {
         var trainer = login("ANTRENOR"); var before = snapshot();
         for (long client : List.of(4L, 5L, 6L, 999999L)) send(post("/api/plans"), trainer, planBody(client), 403);
@@ -346,7 +361,7 @@ class AuthorizationContractTest {
             assertThrows(AccessDeniedException.class, () -> memberships.getAbonamentActiv(4L));
             assertThrows(AccessDeniedException.class, () -> reservations.cancelRezervare(jdbc.queryForObject("SELECT min(id) FROM rezervari WHERE client_id=4", Long.class)));
             assertThrows(AccessDeniedException.class, () -> classes.createClasa(new ClassRequest()));
-            assertThrows(AccessDeniedException.class, () -> memberships.addTipAbonament(new OfferRequest()));
+            assertThrows(AccessDeniedException.class, () -> memberships.addTipAbonament(new OfferRequest(), null));
             assertThrows(AccessDeniedException.class, () -> plans.createPlan(new PlanAntrenamentRequest()));
             assertThrows(AccessDeniedException.class, () -> auth.updateProfile(4L, new ProfileRequest()));
             assertThrows(AccessDeniedException.class, () -> beans.getBean(AntrenorService.class).syncAntrenoriTable());

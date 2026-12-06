@@ -7,12 +7,14 @@ import com.fitcore.model.AbonamentClient.*;
 import com.fitcore.repository.*;
 import com.fitcore.security.BusinessRequests;
 import com.fitcore.security.ResourceAccess;
+import com.fitcore.stripe.StripeOfferProvisioning;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -26,10 +28,13 @@ public class AbonamentService {
     private final MembershipEligibility eligibility;
     private final LocalMembershipPolicy local;
     private final Clock clock;
+    private final StripeOfferProvisioning provisioning;
     public AbonamentService(TipAbonamentRepository offers, AbonamentClientRepository memberships, ClientRepository clients,
-            ResourceAccess access, BusinessRequests requests, MembershipEligibility eligibility, LocalMembershipPolicy local, Clock clock) {
+            ResourceAccess access, BusinessRequests requests, MembershipEligibility eligibility, LocalMembershipPolicy local,
+            Clock clock, StripeOfferProvisioning provisioning) {
         this.offers=offers; this.memberships=memberships; this.clients=clients; this.access=access;
         this.requests=requests; this.eligibility=eligibility; this.local=local; this.clock=clock;
+        this.provisioning = provisioning;
     }
     @Transactional(readOnly=true)
     public List<OfferResponse> getAllTipuri() {
@@ -111,12 +116,14 @@ public class AbonamentService {
     public OfferResponse updateTipAbonament(Long id,OfferRequest request) {
         access.requireRole("ADMIN"); requests.id(id); requests.validate(request);
         var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
+        provisioning.requireLocallyEditable(id);
         edit(offer,request); return OfferResponse.from(offers.saveAndFlush(offer));
     }
-    public OfferResponse addTipAbonament(OfferRequest request) {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public OfferResponse addTipAbonament(OfferRequest request, String operationId) {
         access.requireRole("ADMIN"); requests.validate(request);
         var offer=new TipAbonament(); offer.setCreatLa(clock.millis()); edit(offer,request);
-        return OfferResponse.from(offers.saveAndFlush(offer));
+        return provisioning.create(offer, operationId);
     }
     private void edit(TipAbonament offer,OfferRequest request) {
         offer.setDenumire(request.getDenumire().strip()); offer.setPretBani(request.getPretBani()); offer.setMoneda(request.getMoneda());
@@ -128,6 +135,7 @@ public class AbonamentService {
     private OfferResponse setActive(Long id,boolean active) {
         access.requireRole("ADMIN"); requests.id(id);
         var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
+        provisioning.requireLocallyEditable(id);
         if (active && (!Boolean.TRUE.equals(offer.getTermeniConfirmati()) || offer.getPretBani()<=0 || offer.getEntitlements().isEmpty()))
             throw new MembershipException(409,"OFFER_REVIEW_REQUIRED");
         offer.setEsteActiv(active); offer.setModificatLa(clock.millis());

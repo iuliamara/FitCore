@@ -79,6 +79,13 @@ export const businessErrorMessage = (error, fallback) => ({
     MEMBERSHIP_CONFLICT: 'Abonamentul a fost modificat de o altă cerere. Reîncarcă datele înainte de a reîncerca.',
     OFFER_UNAVAILABLE: 'Oferta nu mai este disponibilă pentru activări noi.',
     OFFER_REVIEW_REQUIRED: 'Oferta necesită un preț pozitiv și beneficii structurate valide înainte de reactivare.',
+    OFFER_OPERATION_REQUIRED: 'Deschide din nou formularul pentru a trimite oferta cu un identificator valid.',
+    OFFER_OPERATION_CONFLICT: 'Această cerere a fost deja folosită cu alte date sau pentru alt cont Stripe.',
+    STRIPE_INTERVAL_UNSUPPORTED: 'Pentru o ofertă Stripe, durata trebuie să fie între 1 și 1095 de zile.',
+    STRIPE_PROVISIONING_FAILED: 'Oferta nu a fost publicată. Verifică Stripe și reîncearcă cu aceleași date.',
+    OFFER_PROVISIONING_SAVE_FAILED: 'Oferta nu a putut fi salvată local. Reîncearcă cu aceleași date pentru a păstra aceeași operațiune Stripe.',
+    OFFER_PROVISIONING_REVIEW: 'Cererea Stripe este prea veche pentru o reîncercare automată. Verifică produsele și prețurile din sandbox.',
+    OFFER_STRIPE_MANAGED: 'Oferta este asociată cu Stripe. Editarea, arhivarea și reactivarea ei vor fi disponibile într-o etapă viitoare.',
     LOCAL_SIMULATION_DISABLED: 'Simularea locală este dezactivată. Achiziția cu plată nu este încă disponibilă.',
 }[error?.response?.data?.error] || fallback);
 
