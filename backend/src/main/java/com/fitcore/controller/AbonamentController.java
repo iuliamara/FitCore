@@ -60,6 +60,10 @@ public class AbonamentController {
             @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
         return service.addTipAbonament(request, operationId);
     }
+    @PostMapping("/{id}/stripe/provision")
+    public OfferResponse provisionExisting(@PathVariable Long id) {
+        return service.provisionExisting(id);
+    }
     @PutMapping("/{id}")
     public OfferResponse update(@PathVariable Long id, @RequestBody OfferRequest request) {
         return service.updateTipAbonament(id, request);

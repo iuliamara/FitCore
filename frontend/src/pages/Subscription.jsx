@@ -12,11 +12,11 @@ import api, { businessErrorMessage } from '../../api'
 function Benefits({ codes = [] }) {
   return <ul>{codes.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul>
 }
-function HistoricalTerms({ membership }) {
+function HistoricalTerms({ membership, stripeEnabled }) {
   return <>{membership.termeni === 'LEGACY_ESTIMATE'
     ? <p>Condiții istorice estimate din oferta disponibilă la migrare; prețul achiziției nu a fost înregistrat.</p>
     : <p>Condiții păstrate pentru această perioadă: {formatMoney(membership.tip.pretBani, membership.tip.moneda)}.
-      {membership.sursa === 'STRIPE' ? ' Plată verificată prin Stripe.' : ' Simulare locală; nu reprezintă o plată.'}</p>}</>
+      {membership.sursa === 'STRIPE' ? ' Plată verificată prin Stripe.' : !stripeEnabled && ' Simulare locală; nu reprezintă o plată.'}</p>}</>
 }
 
 export default function Subscription() {
@@ -40,6 +40,9 @@ export default function Subscription() {
   }, [account.id])
   const { data, loading, error, reload } = useAsyncResource(load, { offers: [], current: null, history: [], eligibility: {} })
   const { offers, current, history, eligibility } = data
+  const stripeEnabled = eligibility.stripeEnabled === true
+  const localSimulation = eligibility.localSimulationEnabled && !stripeEnabled
+  const canSimulate = localSimulation && current?.sursa !== 'STRIPE'
   const checkoutReturn = search.get('checkout')
   const blocksCheckout = current || history.some(item => item.validitate === 'FUTURE')
   const hasPaidOffers = offers.some(offer => offer.disponibil && offer.checkoutAvailable)
@@ -52,7 +55,7 @@ export default function Subscription() {
   const actionsDisabled = pending || checkoutBusy || hasSuccessor || verifyingPayment || verification.state === 'FULFILLED'
   const actionDescription = hasSuccessor ? 'scheduled-renewal' : undefined
   const simulate = async (action, payload) => {
-    if (submissionInFlight.current || actionsDisabled) return
+    if (!canSimulate || submissionInFlight.current || actionsDisabled) return
     if (action === 'end' && !window.confirm('Închei acum perioada curentă de acces în simularea locală?')) return
 
     submissionInFlight.current = true
@@ -123,7 +126,7 @@ export default function Subscription() {
     {!verifyingPayment && verification.state !== 'FULFILLED' && (checkoutReturn === 'canceled' || hasOpenCheckout) && <button type="button" className="btn-secondary"
       disabled={pending || checkoutBusy} onClick={() => checkout(null, true)}>Închide sesiunea Checkout</button>}
     {checkoutBusy && <InlineAlert tone="info">Se procesează cererea Checkout…</InlineAlert>}
-    {pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
+    {canSimulate && pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
     <div className="card">
       <div className="card-header"><h3>Plan curent</h3><span className={current ? 'badge badge-active' : 'badge badge-expired'}>{current ? 'Activ' : 'Inactiv'}</span></div>
       {current ? <>
@@ -132,8 +135,8 @@ export default function Subscription() {
         <p>Expirare exclusivă: {formatMembershipTime(current.dataExpirare)}</p>
         <p>Acces rămas: {Math.max(0, Math.ceil((Date.parse(current.dataExpirare) - Date.parse(eligibility.evaluatedAt)) / 86400000))} zile (aproximativ).</p>
         <Benefits codes={current.tip.entitlements} />
-        <HistoricalTerms membership={current} />
-        {eligibility.localSimulationEnabled && current.sursa !== 'STRIPE' && <>
+        <HistoricalTerms membership={current} stripeEnabled={stripeEnabled} />
+        {canSimulate && <>
           {hasSuccessor && <InlineAlert tone="info"><span id="scheduled-renewal">
             Ai deja o reînnoire programată pentru perioada curentă. Poți modifica abonamentul după ce începe perioada următoare.
           </span></InlineAlert>}
@@ -150,9 +153,9 @@ export default function Subscription() {
     </div>
     <div className="card">
       <div className="card-header"><h3>Oferte disponibile</h3></div>
-      <InlineAlert tone="info">{eligibility.localSimulationEnabled
+      {!stripeEnabled && <InlineAlert tone="info">{localSimulation
         ? 'Mod demonstrativ local: activarea, schimbarea și reînnoirea sunt simulate, fără plăți sau facturare automată.'
-        : !hasPaidOffers && 'Achiziția cu plată nu este încă disponibilă. Activarea gratuită este dezactivată.'}</InlineAlert>
+        : !hasPaidOffers && 'Achiziția cu plată nu este încă disponibilă. Activarea gratuită este dezactivată.'}</InlineAlert>}
       {hasPaidOffers && blocksCheckout && <InlineAlert tone="info">Poți selecta o ofertă cu plată după încheierea perioadelor de abonament active sau programate.</InlineAlert>}
       {offers.filter(offer => offer.disponibil).length === 0 ? <EmptyState>Nu există oferte disponibile momentan.</EmptyState>
         : <div className="plans-grid">{offers.filter(offer => offer.disponibil).map(offer => <div className="plan-card" key={offer.id}>
@@ -166,7 +169,7 @@ export default function Subscription() {
               disabled={Boolean(paymentLocked || pending || checkoutBusy)} onClick={() => checkout(offer)}>Plătește acum</button>}
           </>}
           {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>
-            : eligibility.localSimulationEnabled && <button type="button" className="btn-primary" disabled={actionsDisabled} aria-describedby={actionDescription}
+            : canSimulate && <button type="button" className="btn-primary" disabled={actionsDisabled} aria-describedby={actionDescription}
               onClick={() => simulate(current ? 'replace' : 'acquire', current ? { membershipId: current.id, tipId: offer.id } : { tipId: offer.id })}>
               {current ? 'Simulează schimbarea' : 'Simulează activarea'}
             </button>}
@@ -179,7 +182,7 @@ export default function Subscription() {
         <tbody>{history.map(item => <tr key={item.id}><td>{item.tip.denumire}<Benefits codes={item.tip.entitlements} /></td>
           <td>{validityLabels[item.validitate]}</td><td>{formatMembershipTime(item.dataActivare)} — {formatMembershipTime(item.dataExpirare)}
             {item.incheiatLa && <p>{item.sursa === 'LEGACY' ? 'Încheiat cel târziu: ' : 'Încheiat efectiv: '}{formatMembershipTime(item.incheiatLa)}</p>}</td>
-          <td><HistoricalTerms membership={item} /></td></tr>)}</tbody>
+          <td><HistoricalTerms membership={item} stripeEnabled={stripeEnabled} /></td></tr>)}</tbody>
       </table></div>}
     </div>
   </>

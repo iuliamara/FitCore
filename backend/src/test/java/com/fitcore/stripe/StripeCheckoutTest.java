@@ -97,6 +97,37 @@ class StripeCheckoutTest {
     }
 
     @Test
+    void offlineSimulationCannotChangePaidPeriodsOrEndWhileCheckoutIsUnresolved() throws Exception {
+        var noMembership = login("member.none@example.test");
+        long member = jdbc.queryForObject("SELECT id FROM users WHERE email='member.none@example.test'", Long.class);
+        long now = System.currentTimeMillis();
+        jdbc.update("""
+                INSERT INTO abonamente_clienti(client_id,tip_id,inceput_la,expira_la,creat_la,stare,sursa,termeni,
+                    denumire_snapshot,pret_bani_snapshot,moneda_snapshot,durata_zile_snapshot)
+                VALUES (?,1,?,?,?,'OPEN','STRIPE','CAPTURED','Paid fixture',1999,'RON',30)
+                """, member, now - 1000, now + 30 * DAY, now);
+        long paid = jdbc.queryForObject("SELECT id FROM abonamente_clienti WHERE client_id=?", Long.class, member);
+        for (String action : java.util.List.of("end", "renew", "replace")) {
+            String body = "{\"membershipId\":" + paid + ("replace".equals(action) ? ",\"tipId\":2" : "") + "}";
+            mutation(post("/api/abonamente/local/" + action).contentType("application/json").content(body), noMembership)
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("STRIPE_MEMBERSHIP_MANAGED"));
+        }
+        assertEquals("OPEN", jdbc.queryForObject("SELECT stare FROM abonamente_clienti WHERE id=?", String.class, paid));
+
+        var active = login("member.active@example.test");
+        long activeClient = jdbc.queryForObject("SELECT id FROM users WHERE email='member.active@example.test'", Long.class);
+        long activePeriod = jdbc.queryForObject("SELECT id FROM abonamente_clienti WHERE client_id=? AND stare='OPEN'", Long.class, activeClient);
+        jdbc.update("""
+                INSERT INTO stripe_checkout_attempts VALUES ('offline-open-fixture',?,1,'{}',?,?,
+                    'http://localhost:5173',0,'OPEN',?)
+                """, activeClient, ACCOUNT, PRICE, SESSION);
+        mutation(post("/api/abonamente/local/end").contentType("application/json")
+                .content("{\"membershipId\":" + activePeriod + "}"), active)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_BLOCKS_SIMULATION"));
+        assertEquals("OPEN", jdbc.queryForObject("SELECT stare FROM abonamente_clienti WHERE id=?", String.class, activePeriod));
+    }
+
+    @Test
     void signedConcurrentDeliveriesActivateOnlyOneMembershipFromTheStoredSnapshot() throws Exception {
         var member = login("member.none@example.test");
         start(member, 1).andExpect(status().isOk());

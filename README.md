@@ -205,11 +205,11 @@ for future billing decisions, and [Task 06 verification](docs/task06-verificatio
 for actual tests, browser workflows, upgrade evidence and protected-file hashes.
 
 Payment-free acquisition/renewal/replacement/ending is disabled by default in
-development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
-disables it there too. The UI labels enabled actions as simulations, without
-payment confirmations. With Stripe enabled, new administrator offers also create
-a sandbox Product and recurring Price. V4 stores the mapping and provisioning
-state. See [Stripe offer provisioning](docs/docker-development.md#verify-stripe-offer-provisioning).
+development. With Stripe disabled, the demo profile opts in and
+`FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false` turns it off. Stripe mode always blocks
+local simulation. New administrator offers can create a sandbox Product and
+recurring Price, and administrators can map existing offers in place. V4 stores
+the mapping and provisioning state. See [existing offer provisioning](docs/docker-development.md#provision-existing-membership-offers).
 Members can select a mapped offer and open Stripe Hosted Checkout. V5 records
 the Checkout attempt. V6 records the first verified sandbox card payment and its
 membership period. See [Hosted Checkout verification](docs/docker-development.md#verify-stripe-hosted-checkout)

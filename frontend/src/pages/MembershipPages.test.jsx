@@ -13,14 +13,15 @@ const period = () => ({ id: 11, tip: { ...offer }, dataActivare: '2031-04-05T12:
 const mount = (route = '/member/membership') => render(<MemoryRouter initialEntries={[route]}><App /></MemoryRouter>)
 
 describe('membership pages with the actual provider, routes and API client', () => {
-  let server, current, history, catalog, enabled, reason
+  let server, current, history, catalog, enabled, reason, stripeEnabled
   beforeEach(() => {
     server = mockApi(accounts.CLIENT); current = null; history = []; catalog = [{ ...offer }]; enabled = true; reason = 'MEMBERSHIP_REQUIRED'
+    stripeEnabled = false
     server.on('GET', '/abonamente/tipuri', config => reply(config, catalog))
     server.on('GET', '/abonamente/client/3/activ', config => reply(config, current, current ? 200 : 204))
     server.on('GET', '/abonamente/client/3/istoric', config => reply(config, history))
     server.on('GET', '/abonamente/client/3/eligibilitate', config => reply(config, { valid: Boolean(current), membershipId: current?.id,
-      entitlements: current?.tip.entitlements || [], reason, evaluatedAt: '2031-04-05T12:00:00Z', localSimulationEnabled: enabled }))
+      entitlements: current?.tip.entitlements || [], reason, evaluatedAt: '2031-04-05T12:00:00Z', localSimulationEnabled: enabled, stripeEnabled }))
   })
   afterEach(() => { cleanup(); server.restore() })
 
@@ -93,6 +94,29 @@ describe('membership pages with the actual provider, routes and API client', () 
     current = period(); history = [current]; enabled = false; mount()
     expect(await screen.findByText(/Activarea gratuită este dezactivată/)).toBeVisible()
     expect(screen.queryByRole('button', { name: /Simulează/ })).not.toBeInTheDocument()
+  })
+  it('shows all mapped offers and omits simulation controls and warnings in Stripe mode', async () => {
+    stripeEnabled = true
+    history = [{ ...period(), esteActiv: false, validitate: 'EXPIRED' }]
+    catalog = ['Basic', 'Full', 'VIP Annual'].map((denumire, index) => ({
+      ...offer, id: index + 20, denumire, checkoutAvailable: true,
+    }))
+    server.on('GET', '/abonamente/checkout/status', config => reply(config, { state: 'NONE' }))
+    mount()
+    for (const plan of catalog) {
+      expect(await screen.findByRole('radio', { name: new RegExp(plan.denumire) })).toBeVisible()
+    }
+    expect(screen.queryByRole('button', { name: /Simuleaz/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Mod demonstrativ local|Activarea gratuită este dezactivată|Simulare locală;/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Condiții păstrate pentru această perioadă/)).toBeVisible()
+  })
+
+  it('hides local transitions for a paid period in offline mode', async () => {
+    current = { ...period(), sursa: 'STRIPE' }
+    catalog = [{ ...offer }, alternateOffer]
+    mount()
+    expect(await screen.findByText(/Plată verificată prin Stripe/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Simuleaz/ })).not.toBeInTheDocument()
   })
   it('acquires through the explicit local route with only the server offer target', async () => {
     server.on('POST', '/abonamente/local/acquire', config => { current = period(); history = [current]; return reply(config, current, 201) })

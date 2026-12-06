@@ -68,7 +68,7 @@ Compose configuration and container inspection output private.
 | `FITCORE_DOCKER_PROFILE` | Uses the Spring profile and its matching SQLite file. Use `dev` or `demo` for daily development. | `dev` |
 | `FITCORE_DOCKER_DEMO_PASSWORD` | Seeds synthetic demo accounts on first initialization. | Empty |
 | `FITCORE_DOCKER_DEMO_DAYS` | Number of fixture days on first seed. | `365` |
-| `FITCORE_DOCKER_LOCAL_MEMBERSHIPS_ENABLED` | Enables payment-free membership simulation. Explicit opt-in applies in both Compose profiles. | `false` |
+| `FITCORE_DOCKER_LOCAL_MEMBERSHIPS_ENABLED` | Enables payment-free membership simulation in either Compose profile when Stripe is disabled. | `false` |
 
 Shell variables take precedence over values from a file specified by `--env-file`,
 followed by defaults in `compose.yaml`. You can create a separate ignored
@@ -204,8 +204,8 @@ the disposable password for your demo volume. [Stripe API keys](https://docs.str
 
 FitCore sends one Product-create request with `default_price_data`, allowing
 the Product description and a recurring default Price in the same request.
-Stripe offers accept 1–1095 fixed days. Existing unmapped offers and local
-simulations retain their existing behavior. FitCore blocks local edits,
+Stripe offers accept 1-1095 fixed days. Stripe mode disables payment-free
+membership mutations. FitCore blocks local edits,
 archiving and reactivation of mapped offers until those actions can synchronize
 with Stripe. [Stripe Product creation](https://docs.stripe.com/api/products/create)
 
@@ -220,6 +220,53 @@ checking the sandbox using the `fitcore_operation` UUID before starting a new
 attempt. The `Idempotency-Key` request header in DevTools contains that UUID.
 Save database copies in a private location and dispose of them when
 the verification is complete. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
+
+## Provision existing membership offers
+
+Use the Compose profile and volume that already contain your offers. Set
+`FITCORE_STRIPE_ENABLED=true` in the existing private `.env.docker`.
+
+~~~powershell
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker up -d --build --wait backend frontend
+~~~
+
+Sign in as an administrator at [http://localhost:5173](http://localhost:5173).
+In the browser's developer console on that FitCore tab, run the following to
+map the three existing demo offers in place.
+
+~~~javascript
+await (async () => {
+  const offers = await fetch('/api/abonamente/tipuri').then(response => response.json())
+  const targets = ['Basic', 'Full', 'VIP Annual'].map(name => {
+    const matches = offers.filter(offer => offer.denumire === name && offer.disponibil)
+    if (matches.length !== 1) throw new Error('Expected one available offer named ' + name)
+    return matches[0]
+  })
+  const { headerName, token } = await fetch('/api/auth/csrf').then(response => response.json())
+  for (const offer of targets) {
+    const response = await fetch('/api/abonamente/' + offer.id + '/stripe/provision', {
+      method: 'POST',
+      headers: { [headerName]: token },
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(offer.denumire + ': ' + (result.error ?? response.status))
+    if (result.id !== offer.id) throw new Error('Unexpected offer ID for ' + offer.denumire)
+    console.log(result.id, result.denumire, result.pretBani, result.durataZile)
+  }
+})()
+~~~
+
+Rerunning the same commands returns existing mappings or retries their original
+operations. A pending mapping reserves the existing offer's terms and uses its
+original Stripe idempotency key. A pending operation older than 23 hours
+returns `OFFER_PROVISIONING_REVIEW` for manual reconciliation in the sandbox.
+
+Sign in as a member without an active or unresolved subscription. Open
+**Abonament** and confirm the three plans have paid selection controls and the
+local simulation controls are absent. If the demo terms are unchanged, the
+periods are 30, 90, and 365 days. In Stripe, verify that rerunning provisioning
+keeps the existing Product and Price mappings.
 
 ## Verify Stripe Hosted Checkout
 

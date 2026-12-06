@@ -68,7 +68,7 @@ public class AbonamentService {
     public MembershipResponse replaceLocal(MembershipReplacementRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
         checkout.requireNoCheckout(client);
-        var old=owned(client,request.getMembershipId());
+        var old=ownedLocal(client,request.getMembershipId());
         long now=clock.millis();
         if (!MembershipEligibility.valid(old,now) || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
@@ -80,23 +80,24 @@ public class AbonamentService {
     public MembershipResponse renewLocal(MembershipTransitionRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
         checkout.requireNoCheckout(client);
-        var old=owned(client,request.getMembershipId()); long now=clock.millis();
+        var old=ownedLocal(client,request.getMembershipId()); long now=clock.millis();
         if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
         return grant(client,available(old.getTip().getId()),Math.max(now,old.getExpiraLa()),old.getId(),now);
     }
     public MembershipResponse endLocal(MembershipTransitionRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
-        var old=owned(client,request.getMembershipId()); long now=clock.millis();
-        if (old.getSursa() == Sursa.STRIPE) throw new MembershipException(409,"STRIPE_MEMBERSHIP_MANAGED");
+        var old=ownedLocal(client,request.getMembershipId()); long now=clock.millis();
+        checkout.requireNoCheckout(client);
         if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
         old.setStare(Stare.ENDED); old.setIncheiatLa(Math.min(now,old.getExpiraLa()));
         return MembershipResponse.from(memberships.saveAndFlush(old),now);
     }
-    private AbonamentClient owned(Long client,Long id) {
+    private AbonamentClient ownedLocal(Long client,Long id) {
         var membership=memberships.findById(id).orElseThrow(ResourceAccess::denied);
         if (!membership.getClient().getId().equals(client)) throw ResourceAccess.denied();
+        if (membership.getSursa() == Sursa.STRIPE) throw new MembershipException(409,"STRIPE_MEMBERSHIP_MANAGED");
         return membership;
     }
     private TipAbonament available(Long id) {
@@ -129,7 +130,8 @@ public class AbonamentService {
         access.requireOwn("CLIENT",client);
         var decision=eligibility.evaluate(client,null); var membership=decision.membership();
         return new EligibilityResponse(decision.eligible(),membership==null ? null : membership.getId(),
-                membership==null ? Set.of() : Set.copyOf(membership.getEntitlements()),decision.reason(),Instant.now(clock),local.enabled());
+                membership==null ? Set.of() : Set.copyOf(membership.getEntitlements()),decision.reason(),Instant.now(clock),
+                local.enabled(), local.stripeEnabled() ? Boolean.TRUE : null);
     }
     public OfferResponse updateTipAbonament(Long id,OfferRequest request) {
         access.requireRole("ADMIN"); requests.id(id); requests.validate(request);
@@ -142,6 +144,11 @@ public class AbonamentService {
         access.requireRole("ADMIN"); requests.validate(request);
         var offer=new TipAbonament(); offer.setCreatLa(clock.millis()); edit(offer,request);
         return provisioning.create(offer, operationId);
+    }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public OfferResponse provisionExisting(Long id) {
+        access.requireRole("ADMIN"); requests.id(id);
+        return provisioning.provisionExisting(id);
     }
     private void edit(TipAbonament offer,OfferRequest request) {
         offer.setDenumire(request.getDenumire().strip()); offer.setPretBani(request.getPretBani()); offer.setMoneda(request.getMoneda());

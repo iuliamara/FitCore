@@ -70,7 +70,7 @@ public class SecurityConfiguration {
                         "/api/abonamente/local/renew", "/api/abonamente/local/end").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.POST, "/api/abonamente/checkout", "/api/abonamente/checkout/cancel").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.DELETE, "/api/rezervari/*").hasRole("CLIENT")
-                .requestMatchers(HttpMethod.POST, "/api/abonamente").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/abonamente", "/api/abonamente/*/stripe/provision").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/abonamente/*", "/api/abonamente/*/activeaza", "/api/abonamente/*/arhiveaza").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/clase", "/api/plans").hasRole("ANTRENOR")
                 .requestMatchers(HttpMethod.PUT, "/api/clase/*", "/api/colaborari/*/accept", "/api/colaborari/*/reject").hasRole("ANTRENOR")
