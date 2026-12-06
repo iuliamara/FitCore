@@ -4,6 +4,23 @@ FitCore contains a React frontend in frontend/ and a Java Spring Boot backend in
 backend/. Run the commands below from the project root. The root package.json
 manages the frontend dependencies.
 
+## Docker Compose development
+
+Start Docker Desktop in Linux container mode. From the project root in PowerShell:
+
+~~~powershell
+$env:COMPOSE_DISABLE_ENV_FILE = '1'
+docker compose up -d --build
+docker compose ps
+~~~
+
+Open the frontend at [http://localhost:5173](http://localhost:5173). The backend
+uses [http://localhost:8081](http://localhost:8081) and the dedicated Compose
+SQLite volume. The default `dev` profile starts with an empty database. See the
+[Docker development guide](docs/docker-development.md) for demo accounts, hot
+reload, privacy settings, verification, and backups. The native toolchain and
+commands below are also supported.
+
 ## Supported toolchain
 
 | Tool | Project requirement | Verified local version |
@@ -73,7 +90,7 @@ npm.cmd run preview
 ~~~
 
 Vite's root is frontend/, its entry is frontend/index.html, and its output is
-frontend/dist/. Vite proxies /api to the backend on 127.0.0.1:8081. ESLint excludes
+frontend/dist/. Native Vite proxies /api to 127.0.0.1:8081 by default. ESLint excludes
 dependency directories, generated frontend/Java output, coverage, Gradle caches
 and bundled/local build tools.
 

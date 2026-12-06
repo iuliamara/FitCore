@@ -52,7 +52,7 @@ public class SecurityConfiguration {
             .logout(c -> c.logoutUrl("/api/auth/logout").invalidateHttpSession(true).clearAuthentication(true)
                 .deleteCookies("JSESSIONID").logoutSuccessHandler((req, res, auth) -> res.setStatus(204)))
             .authorizeHttpRequests(c -> c
-                .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/health/ready").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/update-profile").hasRole("CLIENT")

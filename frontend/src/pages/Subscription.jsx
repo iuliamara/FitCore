@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
@@ -20,6 +20,7 @@ export default function Subscription() {
   const { account } = useAuth()
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
   const [pending, setPending] = useState(false)
+  const submissionInFlight = useRef(false)
   const load = useCallback(async signal => {
     const [offers, current, history, eligibility] = await Promise.all([
       api.get('/abonamente/tipuri', { signal }),
@@ -31,23 +32,34 @@ export default function Subscription() {
   }, [account.id])
   const { data, loading, error, reload } = useAsyncResource(load, { offers: [], current: null, history: [], eligibility: {} })
   const { offers, current, history, eligibility } = data
+  const hasSuccessor = Boolean(current && history.some(item => item.predecessorId === current.id))
+  const actionsDisabled = pending || hasSuccessor
+  const actionDescription = hasSuccessor ? 'scheduled-renewal' : undefined
   const simulate = async (action, payload) => {
-    clearFeedback(); setPending(true)
+    if (submissionInFlight.current || hasSuccessor) return
+    if (action === 'end' && !window.confirm('Închei acum perioada curentă de acces în simularea locală?')) return
+
+    submissionInFlight.current = true
+    setPending(true)
     try {
+      clearFeedback()
       await api.post('/abonamente/local/' + action, payload)
       await reload()
       showSuccess(action === 'renew' ? 'Reînnoire simulată: perioada viitoare a fost creată. Nu s-a efectuat o plată.'
         : action === 'end' ? 'Perioada a fost încheiată în simularea locală.'
         : 'Abonamentul a fost activat în simularea locală. Nu s-a efectuat o plată.')
     } catch (failure) { showError(businessErrorMessage(failure, 'Simularea nu a putut fi finalizată.')) }
-    finally { setPending(false) }
+    finally {
+      submissionInFlight.current = false
+      setPending(false)
+    }
   }
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (loading) return <LoadingState>Se încarcă abonamentele...</LoadingState>
-  const hasSuccessor = current && history.some(item => item.predecessorId === current.id)
   return <>
     <div className="page-header"><h2>Abonamentul meu</h2><p className="subtitle">Perioade de acces, beneficii și oferte disponibile.</p></div>
     <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+    {pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
     <div className="card">
       <div className="card-header"><h3>Plan curent</h3><span className={current ? 'badge badge-active' : 'badge badge-expired'}>{current ? 'Activ' : 'Inactiv'}</span></div>
       {current ? <>
@@ -57,10 +69,17 @@ export default function Subscription() {
         <p>Acces rămas: {Math.max(0, Math.ceil((Date.parse(current.dataExpirare) - Date.parse(eligibility.evaluatedAt)) / 86400000))} zile (aproximativ).</p>
         <Benefits codes={current.tip.entitlements} />
         <HistoricalTerms membership={current} />
-        {eligibility.localSimulationEnabled && <div className="membership-actions">
-          <button className="btn-secondary" disabled={pending || hasSuccessor} onClick={() => simulate('renew', { membershipId: current.id })}>Simulează reînnoirea</button>
-          <button className="btn-secondary" disabled={pending || hasSuccessor} onClick={() => simulate('end', { membershipId: current.id })}>Simulează încheierea</button>
-        </div>}
+        {eligibility.localSimulationEnabled && <>
+          {hasSuccessor && <InlineAlert tone="info"><span id="scheduled-renewal">
+            Ai deja o reînnoire programată pentru perioada curentă. Poți modifica abonamentul după ce începe perioada următoare.
+          </span></InlineAlert>}
+          <div className="membership-actions">
+            <button type="button" className="btn-secondary" disabled={actionsDisabled} aria-describedby={actionDescription}
+              onClick={() => simulate('renew', { membershipId: current.id })}>Simulează reînnoirea</button>
+            <button type="button" className="btn-secondary" disabled={actionsDisabled} aria-describedby={actionDescription}
+              onClick={() => simulate('end', { membershipId: current.id })}>Simulează încheierea</button>
+          </div>
+        </>}
       </> : <EmptyState>{eligibility.reason === 'MEMBERSHIP_EXPIRED' ? 'Abonamentul a expirat. Beneficiile restricționate nu mai sunt disponibile.'
         : eligibility.reason === 'MEMBERSHIP_NOT_STARTED' ? 'Abonamentul este programat pentru o perioadă viitoare.'
         : 'Nu ai un abonament activ.'}</EmptyState>}
@@ -75,7 +94,7 @@ export default function Subscription() {
           <h3>{offer.denumire}</h3><div className="plan-price">{formatMoney(offer.pretBani, offer.moneda)}</div>
           <p>{offer.durataZile} zile</p><p>{offer.beneficii}</p><Benefits codes={offer.entitlements} />
           {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>
-            : eligibility.localSimulationEnabled && <button className="btn-primary" disabled={pending || hasSuccessor}
+            : eligibility.localSimulationEnabled && <button type="button" className="btn-primary" disabled={actionsDisabled} aria-describedby={actionDescription}
               onClick={() => simulate(current ? 'replace' : 'acquire', current ? { membershipId: current.id, tipId: offer.id } : { tipId: offer.id })}>
               {current ? 'Simulează schimbarea' : 'Simulează activarea'}
             </button>}

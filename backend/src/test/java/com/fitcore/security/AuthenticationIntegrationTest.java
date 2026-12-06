@@ -14,9 +14,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.availability.AvailabilityChangeEvent;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -39,6 +43,8 @@ class AuthenticationIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
+    @Autowired ApplicationContext context;
+    @Autowired ApplicationAvailability availability;
 
     private static Path temporary() {
         try { return Files.createTempDirectory("fitcore-auth-test-"); }
@@ -87,6 +93,22 @@ class AuthenticationIntegrationTest {
             });
         } else if (node.isArray()) node.forEach(this::walk);
     }
+    @Test void readinessIsPublicAndDoesNotCreateASession() throws Exception {
+        assertNull(mvc.perform(get("/api/health/ready"))
+                .andExpect(status().isOk()).andExpect(content().string(""))
+                .andReturn().getRequest().getSession(false));
+
+        ReadinessState previousState = availability.getReadinessState();
+        AvailabilityChangeEvent.publish(context, ReadinessState.REFUSING_TRAFFIC);
+        try {
+            mvc.perform(get("/api/health/ready"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(content().string(""));
+        } finally {
+            AvailabilityChangeEvent.publish(context, previousState);
+        }
+    }
+
     @Test void signupCreatesOnlyNewClientWithNormalizedEmailEncodedPasswordAndSession() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         MvcResult result = send(post("/api/auth/signup"), null,
