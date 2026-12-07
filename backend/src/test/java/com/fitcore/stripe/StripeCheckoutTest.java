@@ -44,6 +44,7 @@ class StripeCheckoutTest {
     private static final String SESSION = "cs_test_CheckoutFixture";
     private static final String URL = "https://checkout.stripe.com/g/pay/" + SESSION + "#opaque%2Fstate";
     private static final String CHECKOUT = "/api/abonamente/checkout";
+    private static final String CANCEL_SUBSCRIPTION = "/api/abonamente/subscription/cancel";
     private static final String SIGNING_SECRET = "whsec_SyntheticFulfillmentFixture";
     private static final long DAY = 86_400_000;
     private static final String PASSWORD = UUID.randomUUID().toString();
@@ -118,7 +119,9 @@ class StripeCheckoutTest {
         long activeClient = jdbc.queryForObject("SELECT id FROM users WHERE email='member.active@example.test'", Long.class);
         long activePeriod = jdbc.queryForObject("SELECT id FROM abonamente_clienti WHERE client_id=? AND stare='OPEN'", Long.class, activeClient);
         jdbc.update("""
-                INSERT INTO stripe_checkout_attempts VALUES ('offline-open-fixture',?,1,'{}',?,?,
+                INSERT INTO stripe_checkout_attempts (id,member_id,offer_id,offer_snapshot,stripe_account_id,
+                    stripe_price_id,return_origin,created_at,state,stripe_session_id)
+                VALUES ('offline-open-fixture',?,1,'{}',?,?,
                     'http://localhost:5173',0,'OPEN',?)
                 """, activeClient, ACCOUNT, PRICE, SESSION);
         mutation(post("/api/abonamente/local/end").contentType("application/json")
@@ -206,7 +209,94 @@ class StripeCheckoutTest {
         }
     }
 
+    @Test
+    void onlyTheMemberCanScheduleCancellationAndRetryWithoutChangingPaidAccess() throws Exception {
+        var member = login("member.none@example.test");
+        long start = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, start);
+        long expiration = start + 30 * DAY;
+        var before = jdbc.queryForMap("SELECT * FROM abonamente_clienti WHERE sursa='STRIPE'");
+        mvc.perform(get(CHECKOUT + "/status").session(member))
+                .andExpect(jsonPath("$.subscription.canCancel").value(true));
+        long membership = ((Number) before.get("id")).longValue();
+        mutation(cancellation(membership), null).andExpect(status().isUnauthorized());
+        mutation(cancellation(membership), login("admin@example.test")).andExpect(status().isForbidden());
+        mutation(cancellation(membership), login("member.active@example.test")).andExpect(status().isConflict());
+        mutation(cancellation(membership + 1), member).andExpect(status().isConflict());
+        mvc.perform(post(CANCEL_SUBSCRIPTION).session(member)).andExpect(status().isForbidden());
+        verify(stripe, never()).subscriptionCancellation(anyString(), anyString(), anyString(), anyBoolean());
+        when(stripe.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true))
+                .thenThrow(new MembershipException(502, "STRIPE_CANCELLATION_FAILED"))
+                .thenReturn(new StripeOfferClient.Cancellation(Instant.ofEpochMilli(expiration), null));
+
+        mutation(cancellation(membership), member).andExpect(status().isBadGateway());
+        assertNull(jdbc.queryForObject("SELECT cancel_scheduled_at FROM stripe_initial_fulfillments", Long.class));
+        for (int request = 0; request < 2; request++) {
+            mutation(cancellation(membership), member).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.subscription.canCancel").value(false))
+                    .andExpect(jsonPath("$.subscription.scheduledAt").value(Instant.ofEpochMilli(expiration).toString()));
+        }
+        verify(stripe, times(2)).subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true);
+        assertEquals(expiration, jdbc.queryForObject("SELECT cancel_scheduled_at FROM stripe_initial_fulfillments", Long.class));
+        assertEquals(before, jdbc.queryForMap("SELECT * FROM abonamente_clienti WHERE sursa='STRIPE'"));
+        start(member, 1).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_MEMBERSHIP_EXISTS"));
+    }
+
+    @Test
+    void treatsConfirmedEarlyTerminationAsSeparateFromPaidAccessExpiration() throws Exception {
+        var member = login("member.none@example.test");
+        long start = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, start);
+        var ended = Instant.ofEpochMilli(start + 2500);
+        when(stripe.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true))
+                .thenReturn(new StripeOfferClient.Cancellation(null, ended));
+        long membership = jdbc.queryForObject("SELECT membership_id FROM stripe_initial_fulfillments", Long.class);
+        mutation(cancellation(membership), member).andExpect(status().isOk())
+                .andExpect(jsonPath("$.subscription.endedAt").value(ended.toString()));
+        assertNull(jdbc.queryForObject("SELECT purchase_released_at FROM stripe_checkout_attempts", Long.class));
+        start(member, 1).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_MEMBERSHIP_EXISTS"));
+    }
+
+    @Test
+    void paidAccessExpiryAloneDoesNotReleaseCheckoutUntilStripeConfirmsTermination() throws Exception {
+        var member = login("member.none@example.test");
+        long paidEnd = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, paidEnd - 30 * DAY);
+        var ended = Instant.ofEpochMilli(paidEnd);
+        when(stripe.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, false))
+                .thenReturn(new StripeOfferClient.Cancellation(ended, null))
+                .thenThrow(new MembershipException(502, "STRIPE_CANCELLATION_FAILED"))
+                .thenReturn(new StripeOfferClient.Cancellation(null, ended));
+
+        mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("FULFILLED"));
+        start(member, 1).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("CHECKOUT_PENDING_VERIFICATION"));
+        assertNull(jdbc.queryForObject("SELECT purchase_released_at FROM stripe_checkout_attempts", Long.class));
+        mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("NONE"));
+        assertEquals("COMPLETE", jdbc.queryForObject("SELECT state FROM stripe_checkout_attempts WHERE id=?", String.class, attempt));
+        assertNotNull(jdbc.queryForObject("SELECT purchase_released_at FROM stripe_checkout_attempts WHERE id=?", Long.class, attempt));
+        var next = "cs_test_AfterSubscriptionEnd";
+        when(stripe.createCheckout(anyString(), eq(PRICE), anyString()))
+                .thenReturn(new StripeOfferClient.CheckoutSession(next, "open", "https://checkout.stripe.com/c/pay/" + next));
+        start(member, 1).andExpect(status().isOk());
+        String replay = event("checkout.session.completed", attempt, "evt_CancellationFixture", false);
+        webhook(replay, sign(replay)).andExpect(status().isNoContent());
+        assertEquals(1, countFulfillments());
+    }
+
+    private String fulfill(MockHttpSession member, long start) throws Exception {
+        start(member, 1).andExpect(status().isOk());
+        String attempt = attemptId();
+        when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any())).thenReturn(paid(start));
+        String body = event("checkout.session.completed", attempt, "evt_CancellationFixture", false);
+        webhook(body, sign(body)).andExpect(status().isNoContent());
+        return attempt;
+    }
+
     private String attemptId() { return jdbc.queryForObject("SELECT id FROM stripe_checkout_attempts", String.class); }
+    private static MockHttpServletRequestBuilder cancellation(long membership) {
+        return post(CANCEL_SUBSCRIPTION).contentType("application/json").content("{\"membershipId\":" + membership + "}");
+    }
     private int countFulfillments() { return jdbc.queryForObject("SELECT count(*) FROM stripe_initial_fulfillments", Integer.class); }
     private static StripeInitialPayment paid(long start) {
         return new StripeInitialPayment("cus_Fixture", "sub_Fixture", "in_Fixture", "inpay_Fixture",

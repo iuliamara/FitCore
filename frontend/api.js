@@ -101,6 +101,9 @@ export const businessErrorMessage = (error, fallback) => ({
     CHECKOUT_STATE_CHANGED: 'Sesiunea Checkout s-a schimbat. Încearcă din nou.',
     CHECKOUT_REVIEW_REQUIRED: 'Sesiunea de plată necesită verificare înainte de a continua.',
     CHECKOUT_PROVIDER_FAILED: 'Stripe nu a putut procesa cererea. Încearcă din nou.',
+    STRIPE_CANCELLATION_FAILED: 'Stripe nu a confirmat anularea. Încearcă din nou.',
+    STRIPE_CANCELLATION_UNAVAILABLE: 'Anularea abonamentului Stripe nu este disponibilă momentan.',
+    STRIPE_SUBSCRIPTION_NOT_FOUND: 'Nu există un abonament Stripe disponibil pentru anulare.',
     LOCAL_SIMULATION_DISABLED: 'Simularea locală este dezactivată. Achiziția cu plată nu este încă disponibilă.',
 }[error?.response?.data?.error] || fallback);
 

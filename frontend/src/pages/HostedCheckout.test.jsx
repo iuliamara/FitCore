@@ -188,6 +188,57 @@ describe('hosted membership Checkout', () => {
     expect(server.requests.filter(request => request.method === 'POST').map(request => request.path)).toEqual(['/abonamente/checkout/cancel'])
   })
 
+  it('confirms subscription cancellation, prevents duplicates and keeps the paid plan visible', async () => {
+    const request = deferred()
+    const expiration = '2031-05-04T12:00:00Z'
+    const confirmed = { state: 'FULFILLED', membershipId: 55, subscription: { canCancel: false, scheduledAt: expiration } }
+    server.on('GET', '/abonamente/checkout/status', config =>
+      reply(config, { ...confirmed, subscription: { canCancel: true } }))
+    server.on('GET', '/abonamente/client/3/activ', config => reply(config, { id: 55,
+      tip: { ...offer, denumire: 'Purchased sandbox plan' }, sursa: 'STRIPE', termeni: 'CAPTURED',
+      dataActivare: '2031-04-04T12:00:00Z', dataExpirare: expiration }))
+    server.on('POST', '/abonamente/subscription/cancel', async config => {
+      await request.promise
+      return reply(config, confirmed)
+    })
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true)
+    vi.stubGlobal('confirm', confirm)
+    mount()
+    const cancel = await screen.findByRole('button', { name: 'Anulează reînnoirea automată' })
+    await userEvent.click(cancel)
+    expect(server.requests.filter(request => request.method === 'POST')).toHaveLength(0)
+    await userEvent.dblClick(cancel)
+    expect(cancel).toBeDisabled()
+    expect(server.requests.filter(request => request.method === 'POST').map(request => request.path))
+      .toEqual(['/abonamente/subscription/cancel'])
+    expect(server.requests.find(request => request.method === 'POST').body).toEqual({ membershipId: 55 })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/Anulare programată/)).not.toBeInTheDocument()
+    await act(async () => request.resolve())
+    expect(await screen.findByText(/Anulare programată pentru/)).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Purchased sandbox plan' })).toBeVisible()
+    expect(screen.getByRole('radio', { name: /FitCore fixture/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Anulează reînnoirea automată' })).not.toBeInTheDocument()
+  })
+
+  it('allows a retry after the provider fails to confirm subscription cancellation', async () => {
+    const status = { state: 'FULFILLED', membershipId: 55, subscription: { canCancel: true } }
+    server.on('GET', '/abonamente/checkout/status', config => reply(config, status))
+    let attempts = 0
+    server.on('POST', '/abonamente/subscription/cancel', config => ++attempts === 1
+      ? reply(config, { error: 'STRIPE_CANCELLATION_FAILED' }, 502)
+      : reply(config, { ...status, subscription: { canCancel: false, scheduledAt: '2031-05-04T12:00:00Z' } }))
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    mount()
+    const cancel = await screen.findByRole('button', { name: 'Anulează reînnoirea automată' })
+    await userEvent.click(cancel)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Stripe nu a confirmat anularea')
+    expect(cancel).toBeEnabled()
+    await userEvent.click(cancel)
+    expect(await screen.findByText(/Anulare programată pentru/)).toBeVisible()
+    expect(attempts).toBe(2)
+  })
+
   it.each([
     'https://checkout.stripe.com.example.test/g/pay/cs_test_fixture',
     'https://checkout.stripe.com@example.test/c/pay/cs_test_fixture',

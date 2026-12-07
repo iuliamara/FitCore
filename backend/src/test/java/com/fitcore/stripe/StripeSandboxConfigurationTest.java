@@ -194,6 +194,53 @@ class StripeSandboxConfigurationTest {
     }
 
     @Test
+    void schedulesPeriodEndCancellationAndRecoversAnAlreadyScheduledOrTerminatedSubscription() throws Exception {
+        HttpClient http = mock(HttpClient.class, CALLS_REAL_METHODS);
+        String attempt = "6b83159b-aafc-47b6-a89a-7890b88e4660";
+        int[] reads = {0};
+        String subscription = """
+                {"id":"sub_Fixture","object":"subscription","livemode":false,"customer":"cus_Fixture",
+                 "metadata":{"fitcore_checkout_attempt":"%s"},%s}
+                """;
+        String scheduled = """
+                "status":"active","cancel_at_period_end":true,"items":{"has_more":false,
+                "data":[{"current_period_end":1924992000}]}
+                """;
+        doAnswer(call -> {
+            StripeRequest request = call.getArgument(0);
+            return switch (request.url().getPath()) {
+                case "/v1/account" -> accountResponse(ACCOUNT);
+                case "/v1/balance" -> response(200, "{\"object\":\"balance\",\"livemode\":false}");
+                case "/v1/subscriptions/sub_Fixture" -> {
+                    if (request.method() == RequestMethod.POST) {
+                        assertThat(request.headers().firstValue("Idempotency-Key"))
+                                .contains("fitcore-v2-cancel-subscription-" + attempt);
+                        assertThat(request.params()).isEqualTo(Map.of("cancel_at_period_end", true));
+                        yield response(200, subscription.formatted(attempt, scheduled));
+                    }
+                    assertThat(request.method()).isEqualTo(RequestMethod.GET);
+                    String fields = switch (++reads[0]) {
+                        case 1 -> "\"status\":\"active\",\"cancel_at_period_end\":false";
+                        case 2 -> scheduled;
+                        default -> "\"status\":\"canceled\",\"canceled_at\":1922000000,\"ended_at\":1924992000";
+                    };
+                    yield response(200, subscription.formatted(attempt, fields));
+                }
+                default -> throw new AssertionError("Unexpected Stripe route");
+            };
+        }).when(http).request(any());
+        var catalog = new StripeOfferClient(client(http), ACCOUNT);
+        catalog.verifySandbox();
+        var boundary = java.time.Instant.ofEpochSecond(1924992000);
+        var expected = new StripeOfferClient.Cancellation(boundary, null);
+        assertThat(catalog.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true)).isEqualTo(expected);
+        assertThat(catalog.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true)).isEqualTo(expected);
+        assertThat(catalog.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, false))
+                .isEqualTo(new StripeOfferClient.Cancellation(null, boundary));
+        verify(http, times(6)).request(any());
+    }
+
+    @Test
     void createsHostedEndiveCheckoutUsingOnlyStoredPriceAndCard() throws Exception {
         HttpClient http = mock(HttpClient.class, CALLS_REAL_METHODS);
         String attempt = "6b83159b-aafc-47b6-a89a-7890b88e4660";

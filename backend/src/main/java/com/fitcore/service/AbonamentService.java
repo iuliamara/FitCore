@@ -54,8 +54,13 @@ public class AbonamentService {
     }
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void cancelCheckout() { checkout.cancel(); }
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StripeCheckoutService.CheckoutStatus checkoutStatus() { return checkout.status(); }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public StripeCheckoutService.CheckoutStatus cancelSubscription(MembershipTransitionRequest request) {
+        access.requireRole("CLIENT");
+        return checkout.cancelSubscription(requests.validate(request).getMembershipId());
+    }
     public MembershipResponse activeazaAbonament(MembershipActivationRequest request) {
         Long client=access.requireRole("CLIENT"); requests.validate(request); local.requireEnabled();
         checkout.requireNoCheckout(client);

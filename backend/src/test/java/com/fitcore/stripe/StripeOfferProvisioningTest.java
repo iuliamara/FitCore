@@ -226,7 +226,9 @@ class StripeOfferProvisioningTest {
 
     private void insertAttempt(MappedOffer fixture, String state) {
         jdbc.update("""
-                INSERT INTO stripe_checkout_attempts VALUES (?,(SELECT id FROM users WHERE email='member.expired@example.test'),
+                INSERT INTO stripe_checkout_attempts (id,member_id,offer_id,offer_snapshot,stripe_account_id,
+                    stripe_price_id,return_origin,created_at,state,stripe_session_id)
+                VALUES (?,(SELECT id FROM users WHERE email='member.expired@example.test'),
                     ?,'{}',?,?,'http://localhost:5173',0,?,?)
                 """, UUID.randomUUID().toString(), fixture.id(), ACCOUNT, fixture.mapping().priceId(), state,
                 "cs_test_" + fixture.id());

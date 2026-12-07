@@ -32,8 +32,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(7, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("7", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(8, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("8", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -102,7 +102,7 @@ class DatabaseInfrastructureTest {
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
             assertEquals("price_Fixture", context.getBean(JdbcTemplate.class).queryForObject(
                     "SELECT stripe_price_id FROM stripe_offer_provisioning WHERE operation_id='fixture-operation'", String.class));
-            assertEquals(7, context.getBean(Flyway.class).info().applied().length);
+            assertEquals(8, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }

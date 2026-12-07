@@ -31,6 +31,7 @@ export default function Subscription() {
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
   const [pending, setPending] = useState(false)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [cancellationBusy, setCancellationBusy] = useState(false)
   const [selection, setSelection] = useState(null)
   const [hasOpenCheckout, setHasOpenCheckout] = useState(false)
   const [checkoutRevision, setCheckoutRevision] = useState(0)
@@ -57,13 +58,32 @@ export default function Subscription() {
   const blocksCheckout = current || history.some(item => item.validitate === 'FUTURE')
   const hasPaidOffers = offers.some(offer => offer.disponibil && offer.checkoutAvailable)
   const returned = checkoutReturn === 'returned'
-  const verification = useCheckoutVerification(hasPaidOffers || returned, returned, reload, checkoutRevision)
+  const [verification, setVerification] = useCheckoutVerification(
+    stripeEnabled || hasPaidOffers || returned || history.some(item => item.sursa === 'STRIPE'), returned, reload, checkoutRevision)
+  const subscription = verification.subscription
   const verifyingPayment = verification.state === 'PENDING' ||
     (returned && ['CHECKING', 'OPEN', 'CREATING'].includes(verification.state))
   const paymentLocked = blocksCheckout || verifyingPayment || ['CHECKING', 'FULFILLED'].includes(verification.state)
   const hasSuccessor = Boolean(current && history.some(item => item.predecessorId === current.id))
   const actionsDisabled = pending || checkoutBusy || hasSuccessor || verifyingPayment || verification.state === 'FULFILLED'
   const actionDescription = hasSuccessor ? 'scheduled-renewal' : undefined
+  const cancelSubscription = async () => {
+    if (submissionInFlight.current || !subscription?.canCancel ||
+      !window.confirm('Oprești reînnoirea automată? Accesul rămâne disponibil până la expirarea perioadei plătite.')) return
+    submissionInFlight.current = true
+    setCancellationBusy(true)
+    clearFeedback()
+    try {
+      const { data } = await api.post('/abonamente/subscription/cancel', { membershipId: verification.membershipId })
+      setVerification(data)
+      if (data.state === 'NONE') await reload()
+    } catch (failure) {
+      showError(businessErrorMessage(failure, 'Anularea abonamentului nu a putut fi confirmată. Încearcă din nou.'))
+    } finally {
+      submissionInFlight.current = false
+      setCancellationBusy(false)
+    }
+  }
   const simulate = async (action, payload) => {
     if (!canSimulate || submissionInFlight.current || actionsDisabled) return
     if (action === 'end' && !window.confirm('Închei acum perioada curentă de acces în simularea locală?')) return
@@ -160,9 +180,19 @@ export default function Subscription() {
       </> : <EmptyState>{eligibility.reason === 'MEMBERSHIP_EXPIRED' ? 'Abonamentul a expirat. Beneficiile restricționate nu mai sunt disponibile.'
         : eligibility.reason === 'MEMBERSHIP_NOT_STARTED' ? 'Abonamentul este programat pentru o perioadă viitoare.'
         : 'Nu ai un abonament activ.'}</EmptyState>}
+      {subscription?.endedAt ? <p>Abonamentul Stripe s-a încheiat la {formatMembershipTime(subscription.endedAt)}.</p>
+        : subscription?.scheduledAt && <p>Anulare programată pentru {formatMembershipTime(subscription.scheduledAt)}.
+          Accesul rămâne disponibil până la expirarea perioadei plătite.</p>}
+      {subscription?.canCancel && <button type="button" className="btn-secondary"
+        disabled={cancellationBusy} onClick={cancelSubscription}>
+        {cancellationBusy ? 'Se confirmă anularea…' : 'Anulează reînnoirea automată'}
+      </button>}
     </div>
     <div className="card">
       <div className="card-header"><h3>Oferte disponibile</h3></div>
+      {hasPaidOffers && !blocksCheckout && verification.state === 'FULFILLED' && <InlineAlert tone="info">
+        Poți cumpăra un nou abonament după ce Stripe confirmă încheierea abonamentului și expiră accesul plătit.
+      </InlineAlert>}
       {!stripeEnabled && <InlineAlert tone="info">{localSimulation
         ? 'Mod demonstrativ local: activarea, schimbarea și reînnoirea sunt simulate, fără plăți sau facturare automată.'
         : !hasPaidOffers && 'Achiziția cu plată nu este încă disponibilă. Activarea gratuită este dezactivată.'}</InlineAlert>}

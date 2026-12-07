@@ -1,6 +1,7 @@
 package com.fitcore.stripe;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitcore.dto.business.OfferResponse;
 import com.fitcore.membership.MembershipEligibility;
@@ -10,6 +11,7 @@ import com.fitcore.repository.TipAbonamentRepository;
 import com.fitcore.security.ResourceAccess;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -31,10 +33,11 @@ public class StripeCheckoutService {
     private final Clock clock;
     private final ObjectMapper json;
     private final String origin;
+    private final StripeSubscriptionCancellation cancellations;
 
     public StripeCheckoutService(ObjectProvider<StripeOfferClient> stripe, JdbcTemplate jdbc,
             TransactionTemplate transactions, TipAbonamentRepository offers, MembershipEligibility eligibility,
-            ResourceAccess access, Clock clock, ObjectMapper json,
+            ResourceAccess access, Clock clock, ObjectMapper json, StripeSubscriptionCancellation cancellations,
             @Value("${fitcore.stripe.checkout-origin}") String origin) {
         this.stripe = stripe;
         this.jdbc = jdbc;
@@ -44,6 +47,7 @@ public class StripeCheckoutService {
         this.access = access;
         this.clock = clock;
         this.json = json;
+        this.cancellations = cancellations;
         this.origin = HostedCheckoutLinks.origin(origin);
     }
 
@@ -58,22 +62,42 @@ public class StripeCheckoutService {
 
     public CheckoutStatus status() {
         long member = access.requireRole("CLIENT");
-        return jdbc.query("""
-                SELECT a.state,f.membership_id FROM stripe_checkout_attempts a
-                LEFT JOIN stripe_initial_fulfillments f ON f.attempt_id=a.id
-                WHERE a.member_id=? AND a.state<>'CLOSED'
-                """, (row, index) -> {
-            long membership = row.getLong(2);
-            if (!row.wasNull()) return new CheckoutStatus("FULFILLED", membership);
-            return new CheckoutStatus("COMPLETE".equals(row.getString(1)) ? "PENDING" : row.getString(1), null);
-        }, member).stream().findFirst().orElse(new CheckoutStatus("NONE", null));
+        cancellations.reconcile(member);
+        return readStatus(member);
     }
 
-    public record CheckoutStatus(String state, Long membershipId) {}
+    public CheckoutStatus cancelSubscription(long membership) {
+        long member = access.requireRole("CLIENT");
+        cancellations.schedule(member, membership);
+        return readStatus(member);
+    }
+
+    private CheckoutStatus readStatus(long member) {
+        return transactions.execute(status -> jdbc.query("""
+                SELECT a.state,f.membership_id,a.stripe_account_id,f.cancel_scheduled_at,f.subscription_ended_at
+                FROM stripe_checkout_attempts a
+                LEFT JOIN stripe_initial_fulfillments f ON f.attempt_id=a.id
+                WHERE a.member_id=? AND a.state<>'CLOSED' AND a.purchase_released_at IS NULL
+                """, (row, index) -> {
+            long membership = row.getLong(2);
+            if (!row.wasNull()) {
+                var scheduled = StripeSubscriptionCancellation.nullableTimestamp(row, 4);
+                var ended = StripeSubscriptionCancellation.nullableTimestamp(row, 5);
+                return new CheckoutStatus("FULFILLED", membership, new SubscriptionCancellation(
+                        scheduled == null && ended == null && cancellations.canSchedule(row.getString(3)), scheduled, ended));
+            }
+            return new CheckoutStatus("COMPLETE".equals(row.getString(1)) ? "PENDING" : row.getString(1), null, null);
+        }, member).stream().findFirst().orElse(new CheckoutStatus("NONE", null, null)));
+    }
+
+    public record CheckoutStatus(String state, Long membershipId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) SubscriptionCancellation subscription) {}
+    public record SubscriptionCancellation(boolean canCancel, Instant scheduledAt, Instant endedAt) {}
 
     public String start(long offerId) {
         long member = access.requireRole("CLIENT");
         var stripeClient = configuredClient();
+        cancellations.reconcile(member);
         var attempt = reserve(member, offerId, stripeClient.accountId());
         requireCurrentAccount(attempt, stripeClient);
         if ("COMPLETE".equals(attempt.state())) throw blocked("CHECKOUT_PENDING_VERIFICATION");
@@ -161,7 +185,7 @@ public class StripeCheckoutService {
     private Attempt unresolved(long member) {
         return jdbc.query("""
                 SELECT id,offer_id,stripe_account_id,stripe_price_id,return_origin,created_at,state,stripe_session_id
-                FROM stripe_checkout_attempts WHERE member_id=? AND state<>'CLOSED'
+                FROM stripe_checkout_attempts WHERE member_id=? AND state<>'CLOSED' AND purchase_released_at IS NULL
                 """, (row, index) -> new Attempt(row.getString(1), row.getLong(2), row.getString(3), row.getString(4),
                         row.getString(5), row.getLong(6), row.getString(7), row.getString(8), false), member).stream().findFirst().orElse(null);
     }

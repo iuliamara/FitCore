@@ -68,6 +68,11 @@ public class AbonamentController {
         service.cancelCheckout();
         return ResponseEntity.noContent().build();
     }
+    @PostMapping("/subscription/cancel")
+    public ResponseEntity<com.fitcore.stripe.StripeCheckoutService.CheckoutStatus> cancelSubscription(
+            @RequestBody MembershipTransitionRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.cancelSubscription(request));
+    }
     @PostMapping
     public OfferResponse add(@RequestBody OfferRequest request,
             @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {

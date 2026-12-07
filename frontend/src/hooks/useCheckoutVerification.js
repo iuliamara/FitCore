@@ -38,5 +38,5 @@ export function useCheckoutVerification(enabled, returned, reload, revision) {
     }
   }, [enabled, returned, reload, revision])
 
-  return verification
+  return [verification, setVerification]
 }

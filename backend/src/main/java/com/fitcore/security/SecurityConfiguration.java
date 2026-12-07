@@ -69,7 +69,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/abonamente/activeaza", "/api/rezervari", "/api/colaborari/solicita").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.POST, "/api/abonamente/local/acquire", "/api/abonamente/local/replace",
                         "/api/abonamente/local/renew", "/api/abonamente/local/end").hasRole("CLIENT")
-                .requestMatchers(HttpMethod.POST, "/api/abonamente/checkout", "/api/abonamente/checkout/cancel").hasRole("CLIENT")
+                .requestMatchers(HttpMethod.POST, "/api/abonamente/checkout", "/api/abonamente/checkout/cancel",
+                        "/api/abonamente/subscription/cancel").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.DELETE, "/api/rezervari/*").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.POST, "/api/abonamente", "/api/abonamente/*/stripe/provision").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/abonamente/*", "/api/abonamente/*/activeaza", "/api/abonamente/*/arhiveaza").hasRole("ADMIN")

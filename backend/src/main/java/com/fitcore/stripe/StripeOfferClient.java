@@ -6,17 +6,20 @@ import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Product;
 import com.stripe.model.Price;
+import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.ProductCreateParams;
 import com.stripe.param.ProductUpdateParams;
 import com.stripe.param.PriceCreateParams;
 import com.stripe.param.PriceUpdateParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.common.EmptyParam;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +44,49 @@ public class StripeOfferClient {
     }
 
     boolean verified() { return verified; }
+
+    Cancellation subscriptionCancellation(String subscriptionId, String customerId, String attemptId, boolean schedule) {
+        if (!verified) throw new MembershipException(503, "STRIPE_CANCELLATION_UNAVAILABLE");
+        try {
+            var subscription = client.v1().subscriptions().retrieve(subscriptionId);
+            var confirmed = cancellation(subscription, subscriptionId, customerId, attemptId);
+            if (!schedule || confirmed.scheduledAt() != null || confirmed.endedAt() != null) return confirmed;
+            var updated = client.v1().subscriptions().update(subscriptionId,
+                    SubscriptionUpdateParams.builder().setCancelAtPeriodEnd(true).build(),
+                    RequestOptions.builder().setIdempotencyKey("fitcore-v2-cancel-subscription-" + attemptId).build());
+            confirmed = cancellation(updated, subscriptionId, customerId, attemptId);
+            if (confirmed.scheduledAt() == null && confirmed.endedAt() == null) throw cancellationFailure();
+            return confirmed;
+        } catch (StripeException | com.google.gson.JsonParseException failure) {
+            LOG.warn("Stripe subscription cancellation request failed for attempt={}", attemptId);
+            throw cancellationFailure();
+        }
+    }
+
+    private static Cancellation cancellation(Subscription subscription, String subscriptionId, String customerId, String attemptId) {
+        if (subscription == null || !subscriptionId.equals(subscription.getId()) || !customerId.equals(subscription.getCustomer())
+                || !Boolean.FALSE.equals(subscription.getLivemode()) || subscription.getMetadata() == null
+                || !attemptId.equals(subscription.getMetadata().get("fitcore_checkout_attempt")) || subscription.getStatus() == null) {
+            throw cancellationFailure();
+        }
+        if ("canceled".equals(subscription.getStatus())) return new Cancellation(null, stripeTime(subscription.getEndedAt()));
+        if (!Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) return new Cancellation(null, null);
+        Long scheduled = subscription.getCancelAt();
+        if (scheduled == null && subscription.getItems() != null && Boolean.FALSE.equals(subscription.getItems().getHasMore())
+                && subscription.getItems().getData() != null && subscription.getItems().getData().size() == 1) {
+            scheduled = subscription.getItems().getData().getFirst().getCurrentPeriodEnd();
+        }
+        return new Cancellation(stripeTime(scheduled), null);
+    }
+
+    private static Instant stripeTime(Long seconds) {
+        if (seconds == null || seconds <= 0 || seconds > Long.MAX_VALUE / 1000) throw cancellationFailure();
+        return Instant.ofEpochSecond(seconds);
+    }
+
+    private static MembershipException cancellationFailure() { return new MembershipException(502, "STRIPE_CANCELLATION_FAILED"); }
+
+    record Cancellation(Instant scheduledAt, Instant endedAt) {}
 
     StripeInitialPayment initialPayment(String sessionId, String attemptId, String priceId, com.fitcore.dto.business.OfferResponse offer) {
         if (!verified) throw new MembershipException(503, "STRIPE_WEBHOOK_UNAVAILABLE");
