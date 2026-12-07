@@ -50,7 +50,7 @@ class MembershipMigrationTest {
         jdbc.update("UPDATE sqlite_sequence SET seq=70 WHERE name='tipuri_abonament'");
         jdbc.update("UPDATE sqlite_sequence SET seq=80 WHERE name='abonamente_clienti'");
         var identities=jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users");
-        assertEquals(6,migration().migrate().migrationsExecuted);
+        assertEquals(7,migration().migrate().migrationsExecuted);
         assertEquals(0,migration().migrate().migrationsExecuted);
         assertEquals(identities,jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users"));
         assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM tipuri_abonament",Integer.class));
@@ -99,7 +99,7 @@ class MembershipMigrationTest {
                        return_origin,created_at,state,stripe_session_id FROM stripe_checkout_attempts
                 """;
         var attempts = jdbc.queryForList(oldAttemptColumns);
-        assertEquals(3, migration().migrate().migrationsExecuted);
+        assertEquals(4, migration().migrate().migrationsExecuted);
         assertEquals(periods, jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id"));
         assertEquals(entitlements, jdbc.queryForList("SELECT * FROM membership_entitlements ORDER BY membership_id,code"));
         assertEquals(attempts, jdbc.queryForList(oldAttemptColumns));

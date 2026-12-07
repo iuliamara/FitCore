@@ -32,6 +32,26 @@ describe('hosted membership Checkout', () => {
     return { stream, eventSource }
   }
 
+  it('refreshes current membership and paid history from an owner membership event', async () => {
+    const { stream } = mockCatalogueStream()
+    const plan = { ...offer, denumire: 'Purchased sandbox plan' }
+    const initial = { id: 55, tip: plan, sursa: 'STRIPE', termeni: 'CAPTURED', validitate: 'EXPIRED',
+      dataActivare: '2031-04-04T12:00:00Z', dataExpirare: '2031-05-04T12:00:00Z' }
+    const renewal = { ...initial, id: 56, validitate: 'ACTIVE',
+      dataActivare: initial.dataExpirare, dataExpirare: '2031-06-03T12:00:00Z' }
+    let renewed = false
+    server.on('GET', '/abonamente/client/3/activ', config =>
+      renewed ? reply(config, renewal) : reply(config, null, 204))
+    server.on('GET', '/abonamente/client/3/istoric', config => reply(config, renewed ? [renewal, initial] : [initial]))
+    mount()
+    expect(await screen.findByText('Nu ai un abonament activ.')).toBeVisible()
+    renewed = true
+    await act(async () => stream.dispatchEvent(new Event('membership-changed')))
+    expect(await screen.findByRole('heading', { name: plan.denumire })).toBeVisible()
+    expect(within(screen.getByRole('table')).getAllByText(plan.denumire)).toHaveLength(2)
+    expect(starts()).toHaveLength(0)
+  })
+
   it('clears selection on changed terms or lost availability and requires the member to select again', async () => {
     let catalogue = [{ ...offer, entitlements: ['GYM_ACCESS', 'GROUP_CLASS_BOOKING'] }]
     server.on('GET', '/abonamente/tipuri', config => reply(config, catalogue))

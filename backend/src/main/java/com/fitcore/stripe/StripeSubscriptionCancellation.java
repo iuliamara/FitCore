@@ -76,13 +76,18 @@ class StripeSubscriptionCancellation {
                       AND EXISTS (SELECT 1 FROM stripe_initial_fulfillments f
                           JOIN abonamente_clienti m ON m.id=f.membership_id
                           WHERE f.attempt_id=stripe_checkout_attempts.id AND f.subscription_ended_at<=? AND m.expira_la<=?)
-                    """, now, paid.attempt(), now, now);
+                      AND NOT EXISTS (SELECT 1 FROM stripe_renewal_fulfillments r
+                          JOIN abonamente_clienti m ON m.id=r.membership_id
+                          WHERE r.attempt_id=stripe_checkout_attempts.id AND m.expira_la>?)
+                    """, now, paid.attempt(), now, now, now);
         });
     }
 
     private PaidSubscription find(long member) {
         return transactions.execute(status -> jdbc.query("""
-                SELECT a.id,a.stripe_account_id,f.stripe_customer_id,f.stripe_subscription_id,m.expira_la,
+                SELECT a.id,a.stripe_account_id,f.stripe_customer_id,f.stripe_subscription_id,
+                       max(m.expira_la, coalesce((SELECT max(period.expira_la) FROM stripe_renewal_fulfillments r
+                           JOIN abonamente_clienti period ON period.id=r.membership_id WHERE r.attempt_id=a.id),0)),
                        f.cancel_scheduled_at,f.subscription_ended_at,f.membership_id
                 FROM stripe_checkout_attempts a JOIN stripe_initial_fulfillments f ON f.attempt_id=a.id
                 JOIN abonamente_clienti m ON m.id=f.membership_id AND m.client_id=a.member_id

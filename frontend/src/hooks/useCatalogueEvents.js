@@ -6,6 +6,7 @@ export function useCatalogueEvents(refresh) {
     // Opening again after a disconnect also reconciles changes missed while offline.
     stream?.addEventListener('open', refresh)
     stream?.addEventListener('catalogue-changed', refresh)
+    stream?.addEventListener('membership-changed', refresh)
     const refreshVisible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
@@ -14,6 +15,7 @@ export function useCatalogueEvents(refresh) {
     return () => {
       stream?.removeEventListener('open', refresh)
       stream?.removeEventListener('catalogue-changed', refresh)
+      stream?.removeEventListener('membership-changed', refresh)
       stream?.close()
       window.removeEventListener('focus', refreshVisible)
       document.removeEventListener('visibilitychange', refreshVisible)

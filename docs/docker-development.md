@@ -370,8 +370,8 @@ Read the listener output privately. It contains the active `whsec_…` secret.
 Confirm it reports `2026-11-18.endive`, and copy the secret into
 `FITCORE_STRIPE_WEBHOOK_SECRET` in `.env.docker`. Use the listener secret rather
 than a dashboard endpoint secret. The official `stripe/stripe-cli:v1.56.0`
-image uses the same sandbox credential as the backend and forwards only
-`checkout.session.completed` over the Compose network. It publishes no ports.
+image uses the same sandbox credential as the backend and forwards
+`checkout.session.completed` and `invoice.paid` over the Compose network. It publishes no ports.
 A restricted sandbox key needs access to Checkout Sessions, Subscriptions,
 Invoices, Invoice Payments, PaymentIntents and Charges, and permission to use
 the CLI listener. The backend uses the signed event for identity and retrieves
@@ -382,7 +382,7 @@ docker compose --env-file .env.docker up -d --wait --force-recreate backend
 docker compose --env-file .env.docker exec -T backend sh -c 'test -n "$FITCORE_STRIPE_WEBHOOK_SECRET"'
 docker compose --env-file .env.docker --profile stripe-webhooks ps
 docker compose --env-file .env.docker logs --since 5m backend |
-  Select-String 'version.*6|Stripe sandbox verified'
+  Select-String 'version.*9|Stripe sandbox verified'
 ~~~
 
 1. Sign in at [http://localhost:5173](http://localhost:5173) with a demo member
@@ -399,16 +399,33 @@ docker compose --env-file .env.docker logs --since 5m backend |
    returns a non-success status and leaves the attempt available for retry or
    reconciliation. If the UI stops polling, use **Verifică din nou starea plății**.
 
+## Verify a recurring Stripe renewal
+
+1. Keep the listener running and use a disposable sandbox member and subscription created
+   by the initial Checkout flow above. Leave **Abonament** open.
+2. In the Stripe sandbox, open that subscription and choose **Run simulation**
+   if it is eligible. Advance past the renewal boundary and allow the renewal invoice
+   to finalize and charge. If the subscription cannot run a simulation, use a
+   dedicated one-day offer and wait for its real sandbox renewal.
+3. Confirm Stripe shows a paid recurring invoice with a captured card payment,
+   the original Price and the expected amount. Check the listener privately
+   for HTTP `204` on `invoice.paid`.
+4. FitCore should show one additional period in **Istoric abonamente** without
+   a page reload, with the original terms and the invoice line's dates. When a
+   simulation moves Stripe ahead of FitCore's wall clock, the new period appears
+   as **Programat** until its start date. Replaying the same event must leave one
+   row for the renewal. Use an actual subscription invoice so the payment can
+   be matched to the member's original Checkout.
+5. To verify cancellation, schedule it before the following renewal. Confirm
+   the already-paid period remains in history, then advance beyond its end and
+   verify that Stripe terminates the subscription without adding another period.
+
+The CLI forwards development events while it is running. Use durable webhook
+delivery and retries for a deployed environment.
+
 ~~~powershell
 docker compose --env-file .env.docker --profile stripe-webhooks stop stripe-cli
 ~~~
-
-V6 keeps the initial payment evidence and activation in one transaction. The
-completed Checkout continues to block another purchase for that member in
-this release, including after the first paid period expires. Renewal and
-cancellation fulfillment are outside this flow. Keep the listener running
-before submitting a test payment. The CLI is a development forwarder and does
-not replace durable production webhook delivery and retry configuration.
 
 ## Daily workflow
 

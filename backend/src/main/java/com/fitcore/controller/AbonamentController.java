@@ -3,6 +3,7 @@ package com.fitcore.controller;
 import com.fitcore.dto.business.*;
 import com.fitcore.membership.MembershipCatalogueEvents;
 import com.fitcore.service.AbonamentService;
+import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -23,9 +24,9 @@ public class AbonamentController {
     @GetMapping("/tipuri")
     public List<OfferResponse> getTipuri() { return service.getAllTipuri(); }
     @GetMapping(value = "/tipuri/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<SseEmitter> catalogueEvents() {
+    public ResponseEntity<SseEmitter> catalogueEvents(HttpSession session) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
-                .body(catalogueEvents.subscribe());
+                .body(catalogueEvents.subscribe(session));
     }
     @GetMapping("/client/{clientId}/activ")
     public ResponseEntity<MembershipResponse> getAbonamentActiv(@PathVariable Long clientId) {

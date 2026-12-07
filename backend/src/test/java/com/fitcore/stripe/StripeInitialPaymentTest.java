@@ -99,8 +99,47 @@ class StripeInitialPaymentTest {
         assertThatThrownBy(() -> verify(client)).isInstanceOf(MembershipException.class).hasMessage("STRIPE_PAYMENT_NOT_VERIFIED");
     }
 
-    private static StripeInitialPayment verify(StripeClient client) throws Exception {
-        return StripeInitialPayment.verify(client, "cs_test_Fixture", "operation", "price_Fixture", TERMS);
+    @Test
+    void verifiesHistoricalRenewalFromInvoiceDatesAfterTheSubscriptionHasAdvancedOrEnded() throws Exception {
+        var client = client(Map.of(
+                INVOICE, body -> body.replace("subscription_create", "subscription_cycle"),
+                SUBSCRIPTION, body -> body.replace("\"status\":\"active\"", "\"status\":\"canceled\"")
+                        .replace("1796551200", "1801735200").replace("1799143200", "1804327200")));
+        var paid = verifyRenewal(client);
+        assertThat(paid.start()).isEqualTo(1796551200000L);
+        assertThat(paid.end()).isEqualTo(1799143200000L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unpaid", "manual", "price", "capture", "amount", "currency", "period", "reason", "live", "customer"})
+    void rejectsRenewalWithoutMatchingCapturedPaymentEvidence(String defect) throws Exception {
+        UnaryOperator<String> invoice = body -> body.replace("subscription_create", "subscription_cycle");
+        var changes = new java.util.HashMap<String, UnaryOperator<String>>();
+        changes.put(INVOICE, invoice);
+        switch (defect) {
+            case "unpaid" -> changes.put(INVOICE, body -> invoice.apply(body).replace("\"status\":\"paid\"", "\"status\":\"open\""));
+            case "manual" -> changes.put(INVOICE, body -> invoice.apply(body).replace("\"amount_paid_off_stripe\":0", "\"amount_paid_off_stripe\":1999"));
+            case "price" -> changes.put(INVOICE, body -> invoice.apply(body).replace("price_Fixture", "price_New"));
+            case "capture" -> changes.put(INTENT, body -> body.replace("\"captured\":true", "\"captured\":false"));
+            case "amount" -> changes.put(PAYMENTS, body -> body.replace("\"amount_paid\":1999", "\"amount_paid\":2000"));
+            case "currency" -> changes.put(PAYMENTS, body -> body.replace("\"currency\":\"ron\"", "\"currency\":\"eur\""));
+            case "period" -> changes.put(INVOICE, body -> invoice.apply(body).replace("1799143200", "1799143201"));
+            case "reason" -> changes.remove(INVOICE);
+            case "live" -> changes.put(INVOICE, body -> invoice.apply(body).replace("\"livemode\":false", "\"livemode\":true"));
+            case "customer" -> changes.put(INTENT, body -> body.replace("cus_Fixture", "cus_Other"));
+            default -> throw new AssertionError(defect);
+        }
+        var provider = client(changes);
+        assertThatThrownBy(() -> verifyRenewal(provider)).isInstanceOf(MembershipException.class)
+                .hasMessage("STRIPE_PAYMENT_NOT_VERIFIED");
+    }
+
+    private static StripePaidPeriod verifyRenewal(StripeClient client) throws Exception {
+        return StripePaidPeriod.verifyRenewal(client, "in_Fixture", "sub_Fixture", "cus_Fixture", "operation", "price_Fixture", TERMS);
+    }
+
+    private static StripePaidPeriod verify(StripeClient client) throws Exception {
+        return StripePaidPeriod.verifyInitial(client, "cs_test_Fixture", "operation", "price_Fixture", TERMS);
     }
 
     private static StripeClient client(Map<String, UnaryOperator<String>> changes) throws Exception {

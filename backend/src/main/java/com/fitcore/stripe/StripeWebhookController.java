@@ -12,9 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class StripeWebhookController {
     public static final String PATH = "/api/billing/webhooks/stripe";
     private static final int MAX_BYTES = 256 * 1024;
-    private final StripeInitialFulfillment fulfillment;
+    private final StripeMembershipFulfillment fulfillment;
 
-    StripeWebhookController(StripeInitialFulfillment fulfillment) { this.fulfillment = fulfillment; }
+    StripeWebhookController(StripeMembershipFulfillment fulfillment) { this.fulfillment = fulfillment; }
 
     @PostMapping(PATH)
     public ResponseEntity<Void> receive(HttpServletRequest request, @RequestHeader(value = "Stripe-Signature", required = false) String signature)

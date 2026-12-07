@@ -72,6 +72,7 @@ class StripeCheckoutTest {
 
     @BeforeEach
     void fixture() {
+        jdbc.update("DELETE FROM stripe_renewal_fulfillments");
         jdbc.update("DELETE FROM stripe_initial_fulfillments");
         jdbc.update("DELETE FROM membership_entitlements WHERE membership_id IN (SELECT id FROM abonamente_clienti WHERE sursa='STRIPE')");
         jdbc.update("DELETE FROM abonamente_clienti WHERE sursa='STRIPE'");
@@ -284,22 +285,172 @@ class StripeCheckoutTest {
         assertEquals(1, countFulfillments());
     }
 
+    @Test
+    void renewsFromThePurchasedSnapshotAndOnlyNotifiesTheOwnerAfterCommit() throws Exception {
+        var member = login("member.none@example.test");
+        long boundary = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, boundary - 30 * DAY);
+        var owner = mvc.perform(get("/api/abonamente/tipuri/events").session(member)).andExpect(request().asyncStarted()).andReturn();
+        var other = mvc.perform(get("/api/abonamente/tipuri/events").session(login("member.active@example.test")))
+                .andExpect(request().asyncStarted()).andReturn();
+        var admin = mvc.perform(get("/api/abonamente/tipuri/events").session(login("admin@example.test")))
+                .andExpect(request().asyncStarted()).andReturn();
+        var old = jdbc.queryForMap("SELECT pret_bani,beneficii FROM tipuri_abonament WHERE id=1");
+        try {
+            jdbc.update("UPDATE tipuri_abonament SET pret_bani=8999,beneficii='New catalogue terms' WHERE id=1");
+            jdbc.update("UPDATE stripe_offer_provisioning SET stripe_price_id='price_New' WHERE offer_id=1");
+            stubRenewal(attempt, "Renewed", boundary);
+            sendInvoice("invoice.paid", attempt, "Renewed", "evt_Renewed").andExpect(status().isNoContent());
+            sendInvoice("invoice.paid", attempt, "Renewed", "evt_RenewedAgain").andExpect(status().isNoContent());
+            verify(stripe).renewalPayment(eq("in_Renewed"), eq("sub_Fixture"), eq("cus_Fixture"), eq(attempt), eq(PRICE),
+                    argThat(terms -> terms.pretBani().equals(((Number) old.get("pret_bani")).longValue())
+                            && java.util.Objects.equals(terms.beneficii(), old.get("beneficii"))));
+            assertEquals(1, countRenewals());
+            long memberId = jdbc.queryForObject("SELECT member_id FROM stripe_checkout_attempts", Long.class);
+            mvc.perform(get("/api/abonamente/client/" + memberId + "/activ").session(member)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.dataActivare").value(Instant.ofEpochMilli(boundary).toString()))
+                    .andExpect(jsonPath("$.dataExpirare").value(Instant.ofEpochMilli(boundary + 30 * DAY).toString()))
+                    .andExpect(jsonPath("$.tip.pretBani").value(old.get("pret_bani")));
+            assertEquals(1, owner.getResponse().getContentAsString().split("event:membership-changed", -1).length - 1);
+            assertFalse(other.getResponse().getContentAsString().contains("membership-changed"));
+            assertFalse(admin.getResponse().getContentAsString().contains("membership-changed"));
+        } finally {
+            jdbc.update("UPDATE tipuri_abonament SET pret_bani=?,beneficii=? WHERE id=1", old.get("pret_bani"), old.get("beneficii"));
+            jdbc.update("UPDATE stripe_offer_provisioning SET stripe_price_id=? WHERE offer_id=1", PRICE);
+            owner.getRequest().getAsyncContext().complete();
+            other.getRequest().getAsyncContext().complete();
+            admin.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
+    void handlesOutOfOrderAndConcurrentCyclesAndRejectsAnOverlappingInvoice() throws Exception {
+        var member = login("member.none@example.test");
+        long boundary = System.currentTimeMillis() - 3000;
+        start(member, 1).andExpect(status().isOk());
+        var attempt = attemptId();
+        stubRenewal(attempt, "Second", boundary + 30 * DAY);
+        sendInvoice("invoice.paid", attempt, "Second", "evt_Second").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("STRIPE_INITIAL_FULFILLMENT_PENDING"));
+        completeInitial(attempt, boundary - 30 * DAY);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> sendInvoice("invoice.paid", attempt, "Second", "evt_Second").andExpect(status().isNoContent()));
+            var two = pool.submit(() -> sendInvoice("invoice.paid", attempt, "Second", "evt_SecondRepeat").andExpect(status().isNoContent()));
+            one.get();
+            two.get();
+        }
+        assertEquals(1, countRenewals());
+        long memberId = jdbc.queryForObject("SELECT member_id FROM stripe_checkout_attempts", Long.class);
+        mvc.perform(get("/api/abonamente/client/" + memberId + "/activ").session(member)).andExpect(status().isNoContent());
+        stubRenewal(attempt, "First", boundary);
+        sendInvoice("invoice.paid", attempt, "First", "evt_First").andExpect(status().isNoContent());
+        stubRenewal(attempt, "Overlap", boundary);
+        sendInvoice("invoice.paid", attempt, "Overlap", "evt_Overlap").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("STRIPE_MEMBERSHIP_CONFLICT"));
+        assertEquals(2, countRenewals());
+    }
+
+    @Test
+    void ignoresFailedPaymentsAndRejectsInvalidEvidenceAndCrossAccountEvents() throws Exception {
+        var member = login("member.none@example.test");
+        var attempt = fulfill(member, System.currentTimeMillis() - 3000);
+        sendInvoice("invoice.payment_failed", attempt, "Declined", "evt_Declined").andExpect(status().isNoContent());
+        var forged = invoiceEvent("invoice.paid", attempt, "Declined", "evt_Account")
+                .replace("\"livemode\":false", "\"livemode\":false,\"account\":\"acct_OtherSandbox\"");
+        webhook(forged, sign(forged)).andExpect(status().isBadRequest());
+        verify(stripe, never()).renewalPayment(anyString(), anyString(), anyString(), anyString(), anyString(), any());
+        when(stripe.renewalPayment(eq("in_Declined"), anyString(), anyString(), eq(attempt), eq(PRICE), any()))
+                .thenThrow(new MembershipException(409, "STRIPE_PAYMENT_NOT_VERIFIED"));
+        sendInvoice("invoice.paid", attempt, "Declined", "evt_ManuallyMarked").andExpect(status().isConflict());
+        assertEquals(0, countRenewals());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE sursa='STRIPE'", Integer.class));
+    }
+
+    @Test
+    void rollsBackTheRenewedPeriodIfPaymentEvidenceCannotBePersisted() throws Exception {
+        var member = login("member.none@example.test");
+        long boundary = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, boundary - 30 * DAY);
+        stubRenewal(attempt, "Retry", boundary);
+        jdbc.execute("""
+                CREATE TRIGGER reject_test_renewal BEFORE INSERT ON stripe_renewal_fulfillments
+                BEGIN SELECT RAISE(ABORT,'test rollback'); END
+                """);
+        try {
+            sendInvoice("invoice.paid", attempt, "Retry", "evt_RenewalRetry").andExpect(status().isConflict());
+            assertEquals(0, countRenewals());
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM abonamente_clienti WHERE sursa='STRIPE'", Integer.class));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_test_renewal");
+        }
+        sendInvoice("invoice.paid", attempt, "Retry", "evt_RenewalRetry").andExpect(status().isNoContent());
+        assertEquals(1, countRenewals());
+    }
+
+    @Test
+    void cancellationPreservesPaidRenewalsAndRejectsACycleBeyondTheScheduledDate() throws Exception {
+        var member = login("member.none@example.test");
+        long boundary = System.currentTimeMillis() - 3000;
+        var attempt = fulfill(member, boundary - 30 * DAY);
+        stubRenewal(attempt, "BeforeCancellation", boundary);
+        sendInvoice("invoice.paid", attempt, "BeforeCancellation", "evt_BeforeCancellation").andExpect(status().isNoContent());
+        long cancelAt = boundary + 30 * DAY;
+        var subscriptionTerminated = Instant.ofEpochMilli(boundary + 2500);
+        var membership = jdbc.queryForObject("SELECT membership_id FROM stripe_initial_fulfillments", Long.class);
+        when(stripe.subscriptionCancellation("sub_Fixture", "cus_Fixture", attempt, true))
+                .thenReturn(new StripeOfferClient.Cancellation(Instant.ofEpochMilli(cancelAt), null));
+        mutation(cancellation(membership), member).andExpect(status().isOk());
+        stubRenewal(attempt, "AfterCancellation", cancelAt);
+        sendInvoice("invoice.paid", attempt, "AfterCancellation", "evt_AfterCancellation").andExpect(status().isConflict());
+        jdbc.update("UPDATE stripe_initial_fulfillments SET subscription_ended_at=?", subscriptionTerminated.toEpochMilli());
+        mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("FULFILLED"));
+        assertNull(jdbc.queryForObject("SELECT purchase_released_at FROM stripe_checkout_attempts", Long.class));
+        start(member, 1).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_MEMBERSHIP_EXISTS"));
+        assertEquals(1, countRenewals());
+    }
+
     private String fulfill(MockHttpSession member, long start) throws Exception {
         start(member, 1).andExpect(status().isOk());
         String attempt = attemptId();
+        completeInitial(attempt, start);
+        return attempt;
+    }
+
+    private void completeInitial(String attempt, long start) throws Exception {
         when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any())).thenReturn(paid(start));
         String body = event("checkout.session.completed", attempt, "evt_CancellationFixture", false);
         webhook(body, sign(body)).andExpect(status().isNoContent());
-        return attempt;
     }
+
+    private void stubRenewal(String attempt, String suffix, long start) {
+        when(stripe.renewalPayment(eq("in_" + suffix), eq("sub_Fixture"), eq("cus_Fixture"), eq(attempt), eq(PRICE), any()))
+                .thenReturn(new StripePaidPeriod("cus_Fixture", "sub_Fixture", "in_" + suffix, "inpay_" + suffix,
+                        "pi_" + suffix, "ch_" + suffix, 10000, start + 2000, start, start + 30 * DAY));
+    }
+
+    private ResultActions sendInvoice(String type, String attempt, String invoice, String eventId) throws Exception {
+        String body = invoiceEvent(type, attempt, invoice, eventId);
+        return webhook(body, sign(body));
+    }
+
+    private static String invoiceEvent(String type, String attempt, String invoice, String eventId) {
+        return """
+                {"id":"%s","object":"event","type":"%s","livemode":false,"api_version":"2026-11-18.endive",
+                 "data":{"object":{"object":"invoice","id":"in_%s","billing_reason":"subscription_cycle",
+                 "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_Fixture",
+                 "metadata":{"fitcore_checkout_attempt":"%s"}}}}}}
+                """.formatted(eventId, type, invoice, attempt);
+    }
+
+    private int countRenewals() { return jdbc.queryForObject("SELECT count(*) FROM stripe_renewal_fulfillments", Integer.class); }
 
     private String attemptId() { return jdbc.queryForObject("SELECT id FROM stripe_checkout_attempts", String.class); }
     private static MockHttpServletRequestBuilder cancellation(long membership) {
         return post(CANCEL_SUBSCRIPTION).contentType("application/json").content("{\"membershipId\":" + membership + "}");
     }
     private int countFulfillments() { return jdbc.queryForObject("SELECT count(*) FROM stripe_initial_fulfillments", Integer.class); }
-    private static StripeInitialPayment paid(long start) {
-        return new StripeInitialPayment("cus_Fixture", "sub_Fixture", "in_Fixture", "inpay_Fixture",
+    private static StripePaidPeriod paid(long start) {
+        return new StripePaidPeriod("cus_Fixture", "sub_Fixture", "in_Fixture", "inpay_Fixture",
                 "pi_Fixture", "ch_Fixture", 1999, start + 2000, start, start + 30 * DAY);
     }
     private static String event(String type, String attempt, String event, boolean live) {

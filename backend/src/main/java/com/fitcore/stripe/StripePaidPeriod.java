@@ -4,6 +4,7 @@ import com.fitcore.dto.business.OfferResponse;
 import com.fitcore.membership.MembershipException;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
+import com.stripe.model.SubscriptionItem;
 import com.stripe.model.StripeCollection;
 import com.stripe.model.checkout.Session;
 import com.stripe.param.InvoicePaymentListParams;
@@ -12,10 +13,10 @@ import com.stripe.param.PaymentIntentRetrieveParams;
 import java.time.Duration;
 import java.util.Objects;
 
-record StripeInitialPayment(String customer, String subscription, String invoice, String invoicePayment,
+record StripePaidPeriod(String customer, String subscription, String invoice, String invoicePayment,
         String intent, String charge, long amount, long paidAt, long start, long end) {
 
-    static StripeInitialPayment verify(StripeClient client, String sessionId, String attemptId, String priceId,
+    static StripePaidPeriod verifyInitial(StripeClient client, String sessionId, String attemptId, String priceId,
             OfferResponse offer) throws StripeException {
         long amount = offer.pretBani();
         Session session = client.v1().checkout().sessions().retrieve(sessionId);
@@ -28,25 +29,43 @@ record StripeInitialPayment(String customer, String subscription, String invoice
         String subscriptionId = id(session.getSubscription(), "sub_");
         String invoiceId = id(session.getInvoice(), "in_");
 
+        var item = verifySubscription(client, subscriptionId, customer, attemptId, priceId, offer, true);
+        return verifyInvoice(client, invoiceId, customer, subscriptionId, priceId, offer, item, "subscription_create");
+    }
+
+    static StripePaidPeriod verifyRenewal(StripeClient client, String invoiceId, String subscriptionId, String customer,
+            String attemptId, String priceId, OfferResponse offer) throws StripeException {
+        var item = verifySubscription(client, subscriptionId, customer, attemptId, priceId, offer, false);
+        return verifyInvoice(client, invoiceId, customer, subscriptionId, priceId, offer, item, "subscription_cycle");
+    }
+
+    private static SubscriptionItem verifySubscription(StripeClient client, String subscriptionId, String customer,
+            String attemptId, String priceId, OfferResponse offer, boolean initial) throws StripeException {
         var subscription = client.v1().subscriptions().retrieve(subscriptionId);
         require(subscription != null && subscriptionId.equals(subscription.getId()) && sandbox(subscription.getLivemode())
-                && customer.equals(subscription.getCustomer()) && "active".equals(subscription.getStatus())
+                && customer.equals(subscription.getCustomer()) && (!initial || "active".equals(subscription.getStatus()))
                 && subscription.getMetadata() != null && attemptId.equals(subscription.getMetadata().get("fitcore_checkout_attempt")));
         var item = only(subscription.getItems());
         var price = item.getPrice();
         require(subscriptionId.equals(item.getSubscription()) && eq(1, item.getQuantity()) && price != null
                 && priceId.equals(price.getId()) && sandbox(price.getLivemode()) && "ron".equals(price.getCurrency())
-                && eq(amount, price.getUnitAmount()) && "recurring".equals(price.getType()) && price.getRecurring() != null
+                && eq(offer.pretBani(), price.getUnitAmount()) && "recurring".equals(price.getType()) && price.getRecurring() != null
                 && "day".equals(price.getRecurring().getInterval()) && "licensed".equals(price.getRecurring().getUsageType())
                 && eq(offer.durataZile(), price.getRecurring().getIntervalCount()));
 
+        return item;
+    }
+
+    private static StripePaidPeriod verifyInvoice(StripeClient client, String invoiceId, String customer, String subscriptionId,
+            String priceId, OfferResponse offer, SubscriptionItem item, String reason) throws StripeException {
+        long amount = offer.pretBani();
         var invoice = client.v1().invoices().retrieve(invoiceId,
                 InvoiceRetrieveParams.builder().addExpand("amount_paid_off_stripe").build());
         var parent = invoice == null ? null : invoice.getParent();
         require(invoice != null && invoiceId.equals(invoice.getId()) && sandbox(invoice.getLivemode()) && customer.equals(invoice.getCustomer())
                 && parent != null && "subscription_details".equals(parent.getType()) && parent.getSubscriptionDetails() != null
                 && subscriptionId.equals(parent.getSubscriptionDetails().getSubscription())
-                && "subscription_create".equals(invoice.getBillingReason()) && "charge_automatically".equals(invoice.getCollectionMethod())
+                && reason.equals(invoice.getBillingReason()) && "charge_automatically".equals(invoice.getCollectionMethod())
                 && "paid".equals(invoice.getStatus()) && "ron".equals(invoice.getCurrency())
                 && eq(amount, invoice.getTotal()) && eq(amount, invoice.getAmountDue()) && eq(amount, invoice.getAmountPaid())
                 && eq(0, invoice.getAmountPaidOffStripe()) && eq(0, invoice.getAmountRemaining()));
@@ -62,9 +81,13 @@ record StripeInitialPayment(String customer, String subscription, String invoice
                 && priceId.equals(line.getPricing().getPriceDetails().getPrice()) && line.getPeriod() != null);
         long start = millis(line.getPeriod().getStart());
         long end = millis(line.getPeriod().getEnd());
-        require(end - start == Duration.ofDays(offer.durataZile()).toMillis()
-                && Objects.equals(line.getPeriod().getStart(), item.getCurrentPeriodStart())
-                && Objects.equals(line.getPeriod().getEnd(), item.getCurrentPeriodEnd()));
+        require(end - start == Duration.ofDays(offer.durataZile()).toMillis());
+        // A renewal can arrive after Stripe has already moved the item into a newer cycle.
+        if ("subscription_create".equals(reason)) {
+            boolean current = Objects.equals(line.getPeriod().getStart(), item.getCurrentPeriodStart())
+                    && Objects.equals(line.getPeriod().getEnd(), item.getCurrentPeriodEnd());
+            require(current || (item.getCurrentPeriodStart() != null && item.getCurrentPeriodStart() >= line.getPeriod().getEnd()));
+        }
 
         var payments = client.v1().invoicePayments().list(InvoicePaymentListParams.builder()
                 .setInvoice(invoiceId).setLimit(100L).build());
@@ -89,7 +112,7 @@ record StripeInitialPayment(String customer, String subscription, String invoice
                 && Boolean.TRUE.equals(charge.getPaid()) && Boolean.TRUE.equals(charge.getCaptured())
                 && eq(amount, charge.getAmountCaptured()) && eq(0, charge.getAmountRefunded())
                 && charge.getPaymentMethodDetails() != null && "card".equals(charge.getPaymentMethodDetails().getType()));
-        return new StripeInitialPayment(customer, subscriptionId, invoiceId, id(payment.getId(), "inpay_"),
+        return new StripePaidPeriod(customer, subscriptionId, invoiceId, id(payment.getId(), "inpay_"),
                 intentId, id(charge.getId(), "ch_"), amount, paidAt, start, end);
     }
 

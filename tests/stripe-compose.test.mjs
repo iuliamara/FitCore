@@ -47,7 +47,7 @@ test('Stripe settings are off by default and credentials reach only the backend 
   assert.ok(!JSON.stringify(backend.build).includes(signingSecret))
   assert.equal(listener.environment.STRIPE_API_KEY, key)
   assert.ok(!JSON.stringify(listener).includes(signingSecret))
-  assert.deepEqual(listener.command, ['listen', '--latest', '--events', 'checkout.session.completed', '--forward-to',
+  assert.deepEqual(listener.command, ['listen', '--latest', '--events', 'checkout.session.completed,invoice.paid', '--forward-to',
     'http://backend:8081/api/billing/webhooks/stripe'])
   assert.equal(listener.ports, undefined)
   assert.ok(!JSON.stringify(frontend).match(/STRIPE_|SyntheticComposeProbe|SyntheticLegacyProbe/))

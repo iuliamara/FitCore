@@ -88,7 +88,7 @@ services:
         esac
         exec /bin/stripe "$$@"
       - stripe-cli
-    command: [listen, --latest, --events, checkout.session.completed, --forward-to, http://backend:8081/api/billing/webhooks/stripe]
+    command: [listen, --latest, --events, "checkout.session.completed,invoice.paid", --forward-to, http://backend:8081/api/billing/webhooks/stripe]
     environment:
       STRIPE_API_KEY: ${FITCORE_STRIPE_SECRET_KEY:-}
       STRIPE_DEVICE_NAME: fitcore-v2-compose
