@@ -70,6 +70,17 @@ describe('membership pages with the actual provider, routes and API client', () 
     expect(screen.getByRole('button', { name: 'Simulează reînnoirea' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Simulează activarea' })).not.toBeInTheDocument()
   })
+  it('refreshes current offers without replacing purchased terms in membership history', async () => {
+    current = period(); history = [current]
+    mount()
+    const snapshot = await screen.findByRole('row', { name: /Configurable offer.*Activ/ })
+    expect(within(snapshot).getByText(/19,99 RON/)).toBeVisible()
+    catalog = [{ ...offer, denumire: 'Updated catalogue offer', pretBani: 2499, entitlements: ['GYM_ACCESS'] }]
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(await screen.findByRole('heading', { name: 'Updated catalogue offer' })).toBeVisible()
+    expect(within(snapshot).getByText(/19,99 RON/)).toBeVisible()
+    expect(within(snapshot).getByText('Rezervări clase de grup')).toBeVisible()
+  })
   it('shows expiration and preserves membership history without claiming current benefits', async () => {
     history = [{ ...period(), esteActiv: false, validitate: 'EXPIRED', dataActivare: '2031-03-01T12:00:00Z', dataExpirare: '2031-04-01T12:00:00Z' }]
     reason = 'MEMBERSHIP_EXPIRED'; mount()
@@ -332,6 +343,12 @@ describe('membership pages with the actual provider, routes and API client', () 
   })
 
   const admin = () => { server.setAccount(accounts.ADMIN); mount('/admin/subscriptions') }
+  function expectCatalogueRefetch(method, path) {
+    const requests = server.requests.filter(request => request.path === path || request.path === '/abonamente/tipuri')
+    const index = requests.findLastIndex(request => request.method === method && request.path === path)
+    expect(index).toBeGreaterThanOrEqual(0)
+    expect(requests[index + 1]).toMatchObject({ method: 'GET', path: '/abonamente/tipuri' })
+  }
   async function fillOffer() {
     await userEvent.click(await screen.findByRole('button', { name: '+ Adaugă tip nou' }))
     await userEvent.type(screen.getByLabelText('Denumire'), 'Exact offer')
@@ -350,6 +367,7 @@ describe('membership pages with the actual provider, routes and API client', () 
     expect(await screen.findByText('Oferta a fost salvată. Condițiile perioadelor existente sunt păstrate.')).toBeVisible()
     expect(server.requests.find(request => request.method === 'POST' && request.path === '/abonamente').body)
       .toEqual({ denumire: 'Exact offer', pretBani: 1999, moneda: 'RON', durataZile: 30, beneficii: '', entitlements: ['GROUP_CLASS_BOOKING'] })
+    expectCatalogueRefetch('POST', '/abonamente')
   })
   it('rejects an offer without configured entitlements', async () => {
     admin(); await fillOffer(); await userEvent.click(screen.getByLabelText('Rezervări clase de grup'))
@@ -357,12 +375,13 @@ describe('membership pages with the actual provider, routes and API client', () 
     expect(await screen.findByRole('alert')).toHaveTextContent('Selectează cel puțin un beneficiu structurat')
   })
   it('edits supported terms and explains future acquisition scope', async () => {
-    server.on('PUT', '/abonamente/1', (config, data) => { catalog = [{ ...catalog[0], ...data }]; return reply(config, catalog[0]) })
+    server.on('PUT', '/abonamente/1', (config, data) => { catalog = [{ ...catalog[0], ...data }]; return reply(config, null, 204) })
     admin(); await userEvent.click(await screen.findByRole('button', { name: 'Editează' }))
     expect(screen.getByLabelText('Preț (RON)')).toHaveValue('19.99')
     await userEvent.clear(screen.getByLabelText('Preț (RON)')); await userEvent.type(screen.getByLabelText('Preț (RON)'), '20.01')
     await userEvent.click(screen.getByRole('button', { name: 'Salvează modificările' }))
     expect(await screen.findByText('20,01 RON')).toBeVisible()
+    expectCatalogueRefetch('PUT', '/abonamente/1')
     expect(screen.getByText(/Modificările ofertelor se aplică achizițiilor viitoare/)).toBeVisible()
   })
   it('archives and reactivates offers without deleting them', async () => {
@@ -370,9 +389,32 @@ describe('membership pages with the actual provider, routes and API client', () 
     server.on('PUT', '/abonamente/1/activeaza', config => { catalog[0] = { ...catalog[0], esteActiv: true, disponibil: true }; return reply(config, catalog[0]) })
     admin(); await userEvent.click(await screen.findByRole('button', { name: 'Arhivează' }))
     expect(await screen.findByRole('cell', { name: 'Arhivat' })).toBeVisible()
+    expectCatalogueRefetch('PUT', '/abonamente/1/arhiveaza')
     await userEvent.click(screen.getByRole('button', { name: 'Activează' }))
     expect(await screen.findByRole('cell', { name: 'Disponibil' })).toBeVisible()
+    expectCatalogueRefetch('PUT', '/abonamente/1/activeaza')
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+  })
+  it('reuses the edit request key after a Stripe synchronization failure', async () => {
+    const operationIds = []
+    server.on('PUT', '/abonamente/1', (config, data) => {
+      operationIds.push(config.headers.get('Idempotency-Key'))
+      if (operationIds.length === 1) return reply(config, { error: 'STRIPE_OFFER_UPDATE_FAILED' }, 502)
+      catalog[0] = { ...catalog[0], ...data }
+      return reply(config, catalog[0])
+    })
+    admin(); await userEvent.click(await screen.findByRole('button', { name: 'Editează' }))
+    await userEvent.clear(screen.getByLabelText('Denumire'))
+    await userEvent.type(screen.getByLabelText('Denumire'), 'Updated Stripe offer')
+    const save = screen.getByRole('button', { name: 'Salvează modificările' })
+    await userEvent.click(save)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Modificarea nu a fost confirmată de Stripe')
+    expect(screen.getByLabelText('Denumire')).toHaveValue('Updated Stripe offer')
+    await userEvent.click(save)
+    expect(await screen.findByRole('cell', { name: 'Updated Stripe offer' })).toBeVisible()
+    expect(operationIds).toHaveLength(2)
+    expect(operationIds[0]).toBeTruthy()
+    expect(operationIds[1]).toBe(operationIds[0])
   })
   it('shows administrator server validation failures without losing the form', async () => {
     server.on('POST', '/abonamente', config => reply(config, { error: 'INVALID_REQUEST' }, 400))

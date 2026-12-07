@@ -133,11 +133,10 @@ public class AbonamentService {
                 membership==null ? Set.of() : Set.copyOf(membership.getEntitlements()),decision.reason(),Instant.now(clock),
                 local.enabled(), local.stripeEnabled() ? Boolean.TRUE : null);
     }
-    public OfferResponse updateTipAbonament(Long id,OfferRequest request) {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public OfferResponse updateTipAbonament(Long id,OfferRequest request,String operationId) {
         access.requireRole("ADMIN"); requests.id(id); requests.validate(request);
-        var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
-        provisioning.requireLocallyEditable(id);
-        edit(offer,request); return OfferResponse.from(offers.saveAndFlush(offer));
+        return provisioning.updateExisting(id, operationId, null, offer -> edit(offer,request));
     }
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public OfferResponse addTipAbonament(OfferRequest request, String operationId) {
@@ -155,15 +154,13 @@ public class AbonamentService {
         offer.setDurataZile(request.getDurataZile()); offer.setBeneficii(request.getBeneficii());
         offer.setEntitlements(new java.util.HashSet<>(request.getEntitlements())); offer.setTermeniConfirmati(true); offer.setModificatLa(clock.millis());
     }
-    public OfferResponse activeazaTip(Long id) { return setActive(id,true); }
-    public OfferResponse arhiveazaTip(Long id) { return setActive(id,false); }
-    private OfferResponse setActive(Long id,boolean active) {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public OfferResponse setActive(Long id,boolean active,String operationId) {
         access.requireRole("ADMIN"); requests.id(id);
-        var offer=offers.findById(id).orElseThrow(TargetNotFoundException::new);
-        provisioning.requireLocallyEditable(id);
-        if (active && (!Boolean.TRUE.equals(offer.getTermeniConfirmati()) || offer.getPretBani()<=0 || offer.getEntitlements().isEmpty()))
-            throw new MembershipException(409,"OFFER_REVIEW_REQUIRED");
-        offer.setEsteActiv(active); offer.setModificatLa(clock.millis());
-        return OfferResponse.from(offers.saveAndFlush(offer));
+        return provisioning.updateExisting(id, operationId, active, offer -> {
+            if (active && (!Boolean.TRUE.equals(offer.getTermeniConfirmati()) || offer.getPretBani()<=0 || offer.getEntitlements().isEmpty()))
+                throw new MembershipException(409,"OFFER_REVIEW_REQUIRED");
+            offer.setEsteActiv(active); offer.setModificatLa(clock.millis());
+        });
     }
 }

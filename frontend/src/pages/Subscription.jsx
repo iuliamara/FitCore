@@ -3,11 +3,17 @@ import { useSearchParams } from 'react-router'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useCatalogueEvents } from '../hooks/useCatalogueEvents'
 import { useCheckoutVerification } from '../hooks/useCheckoutVerification'
 import { useFeedback } from '../hooks/useFeedback'
 import { entitlementLabels, validityLabels, formatMoney, formatMembershipTime } from '../utils/membership'
 import { redirectToCheckout } from '../utils/checkout'
-import api, { businessErrorMessage } from '../../api'
+import api, { businessErrorMessage, getTipuriAbonament } from '../../api'
+
+function purchaseTerms(offer) {
+  return JSON.stringify([offer.denumire, offer.pretBani, offer.moneda, offer.durataZile,
+    offer.beneficii, [...(offer.entitlements ?? [])].sort()])
+}
 
 function Benefits({ codes = [] }) {
   return <ul>{codes.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul>
@@ -25,21 +31,25 @@ export default function Subscription() {
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
   const [pending, setPending] = useState(false)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
-  const [selectedOffer, setSelectedOffer] = useState(null)
+  const [selection, setSelection] = useState(null)
   const [hasOpenCheckout, setHasOpenCheckout] = useState(false)
   const [checkoutRevision, setCheckoutRevision] = useState(0)
   const submissionInFlight = useRef(false)
   const load = useCallback(async signal => {
     const [offers, current, history, eligibility] = await Promise.all([
-      api.get('/abonamente/tipuri', { signal }),
+      getTipuriAbonament({ signal }),
       api.get('/abonamente/client/' + account.id + '/activ', { signal }),
       api.get('/abonamente/client/' + account.id + '/istoric', { signal }),
       api.get('/abonamente/client/' + account.id + '/eligibilitate', { signal }),
     ])
     return { offers: offers.data, current: current.status === 204 ? null : current.data, history: history.data, eligibility: eligibility.data }
   }, [account.id])
-  const { data, loading, error, reload } = useAsyncResource(load, { offers: [], current: null, history: [], eligibility: {} })
+  const { data, loading, error, reload, refresh } = useAsyncResource(load, { offers: [], current: null, history: [], eligibility: {} })
+  useCatalogueEvents(refresh)
   const { offers, current, history, eligibility } = data
+  const selectedOffer = selection && offers.find(offer => offer.id === selection.id && offer.disponibil
+    && offer.checkoutAvailable && purchaseTerms(offer) === selection.terms)
+  if (selection && !selectedOffer) setSelection(null)
   const stripeEnabled = eligibility.stripeEnabled === true
   const localSimulation = eligibility.localSimulationEnabled && !stripeEnabled
   const canSimulate = localSimulation && current?.sursa !== 'STRIPE'
@@ -77,7 +87,7 @@ export default function Subscription() {
     }
   }
   const checkout = async (offer, cancel = false) => {
-    if (submissionInFlight.current || (!cancel && (!offer?.checkoutAvailable || !offer.disponibil || paymentLocked))) return
+    if (submissionInFlight.current || (!cancel && (!selectedOffer || selectedOffer !== offer || paymentLocked))) return
     submissionInFlight.current = true
     setCheckoutBusy(true)
     clearFeedback()
@@ -163,9 +173,9 @@ export default function Subscription() {
           <p>{offer.durataZile} zile</p><p>{offer.beneficii}</p><Benefits codes={offer.entitlements} />
           {offer.checkoutAvailable && <>
             <p>{formatMoney(offer.pretBani, offer.moneda)} la fiecare {offer.durataZile} de zile. Abonamentul se reînnoiește automat.</p>
-            <label><input type="radio" name="checkout-offer" checked={selectedOffer === offer.id}
-              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onChange={() => setSelectedOffer(offer.id)} /> Selectează {offer.denumire}</label>
-            {selectedOffer === offer.id && <button type="button" className="btn-primary"
+            <label><input type="radio" name="checkout-offer" checked={selectedOffer?.id === offer.id}
+              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onChange={() => setSelection({ id: offer.id, terms: purchaseTerms(offer) })} /> Selectează {offer.denumire}</label>
+            {selectedOffer?.id === offer.id && <button type="button" className="btn-primary"
               disabled={Boolean(paymentLocked || pending || checkoutBusy)} onClick={() => checkout(offer)}>Plătește acum</button>}
           </>}
           {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>

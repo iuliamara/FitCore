@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useCatalogueEvents } from '../hooks/useCatalogueEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import { useAuth } from '../auth/useAuth'
 import { entitlementLabels, formatMoney, parseRonToBani, moneyInput } from '../utils/membership'
-import api, { businessErrorMessage } from '../../api'
+import api, { businessErrorMessage, getTipuriAbonament } from '../../api'
 
 const emptyForm = () => ({ denumire: '', pret: '', durataZile: '30', beneficii: '', entitlements: [] })
 export default function AdminSubscriptions() {
@@ -15,11 +16,20 @@ export default function AdminSubscriptions() {
   const [form, setForm] = useState(emptyForm)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
-  const load = useCallback(async signal => (await api.get('/abonamente/tipuri', { signal })).data, [])
-  const { data: offers, loading, error, reload } = useAsyncResource(load, [])
+  const load = useCallback(async signal => (await getTipuriAbonament({ signal })).data, [])
+  const { data: offers, loading, error, reload, refresh } = useAsyncResource(load, [])
+  useCatalogueEvents(refresh)
   const change = (field, value) => setForm(previous => ({ ...previous, [field]: value }))
   const toggleBenefit = code => setForm(previous => ({ ...previous, entitlements: previous.entitlements.includes(code)
     ? previous.entitlements.filter(item => item !== code) : [...previous.entitlements, code] }))
+  const updateOffer = async (path, request) => {
+    const terms = request && { ...request, denumire: request.denumire.trim(), entitlements: [...request.entitlements].sort() }
+    const key = `fitcore.offer.update.${account.id}.${path}.${JSON.stringify(terms)}`
+    const operationId = localStorage.getItem(key) || crypto.randomUUID()
+    localStorage.setItem(key, operationId)
+    await api.put(path, request, { headers: { 'Idempotency-Key': operationId } })
+    localStorage.removeItem(key)
+  }
   const submit = async event => {
     event.preventDefault()
     if (submitting.current || pending) return
@@ -33,7 +43,7 @@ export default function AdminSubscriptions() {
     submitting.current = true
     setPending(true)
     try {
-      if (editingId) await api.put('/abonamente/' + editingId, request)
+      if (editingId) await updateOffer('/abonamente/' + editingId, request)
       else {
         const terms = JSON.stringify({ ...request, denumire: request.denumire.trim(), entitlements: [...request.entitlements].sort() })
         const key = `fitcore.offer.${account.id}.${terms}`
@@ -43,17 +53,19 @@ export default function AdminSubscriptions() {
         sessionStorage.removeItem(key)
       }
       setEditingId(null); setShowForm(false); setForm(emptyForm())
-      await reload(); showSuccess('Oferta a fost salvată. Condițiile perioadelor existente sunt păstrate.')
+      if (await reload()) showSuccess('Oferta a fost salvată. Condițiile perioadelor existente sunt păstrate.')
     } catch (failure) { showError(businessErrorMessage(failure, 'Oferta nu a putut fi salvată.')) }
     finally { submitting.current = false; setPending(false) }
   }
   const setAvailability = async (id, active) => {
+    if (submitting.current) return
+    submitting.current = true
     clearFeedback(); setPending(true)
     try {
-      await api.put('/abonamente/' + id + (active ? '/activeaza' : '/arhiveaza'))
-      await reload(); showSuccess(active ? 'Oferta a fost reactivată.' : 'Oferta a fost arhivată. Abonamentele existente sunt păstrate.')
+      await updateOffer('/abonamente/' + id + (active ? '/activeaza' : '/arhiveaza'))
+      if (await reload()) showSuccess(active ? 'Oferta a fost reactivată.' : 'Oferta a fost arhivată. Abonamentele existente sunt păstrate.')
     } catch (failure) { showError(businessErrorMessage(failure, 'Disponibilitatea ofertei nu a putut fi modificată.')) }
-    finally { setPending(false) }
+    finally { submitting.current = false; setPending(false) }
   }
   const edit = offer => {
     clearFeedback(); setEditingId(offer.id)

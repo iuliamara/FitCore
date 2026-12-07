@@ -19,6 +19,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -45,6 +46,8 @@ class StripeOfferProvisioningTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @Autowired StripeOfferProvisioning provisioning;
+    @Autowired TransactionTemplate transactions;
 
     private static Path temporaryDatabase() {
         try { return Files.createTempDirectory("fitcore-stripe-offers-").resolve("fitcore-demo.db"); }
@@ -66,7 +69,39 @@ class StripeOfferProvisioningTest {
     }
 
     @Test
-    void publishesOneOfferAndMappingOnReplayAndBlocksUnsynchronizedChanges() throws Exception {
+    void streamsCommittedCatalogueChangesToAdministratorsAndMembersOnly() throws Exception {
+        String path = OFFERS + "/tipuri/events";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).session(login("trainer.one@example.test"))).andExpect(status().isForbidden());
+        var admin = login("admin@example.test");
+        var member = login("member.none@example.test");
+        var adminStream = mvc.perform(get(path).session(admin)).andExpect(request().asyncStarted()).andReturn();
+        var memberStream = mvc.perform(get(path).session(member)).andExpect(request().asyncStarted()).andReturn();
+        try {
+            var originalName = jdbc.queryForObject("SELECT denumire FROM tipuri_abonament WHERE id=4", String.class);
+            transactions.executeWithoutResult(status -> {
+                provisioning.updateExisting(4, null, null, offer -> offer.setDenumire("Rolled back catalogue edit"));
+                assertFalse(new String(adminStream.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+                        .contains("catalogue-changed"));
+                status.setRollbackOnly();
+            });
+            assertEquals(originalName, jdbc.queryForObject("SELECT denumire FROM tipuri_abonament WHERE id=4", String.class));
+            assertFalse(adminStream.getResponse().getContentAsString().contains("catalogue-changed"));
+            assertFalse(memberStream.getResponse().getContentAsString().contains("catalogue-changed"));
+
+            var fixture = mappedOffer(admin);
+            assertTrue(adminStream.getResponse().getContentAsString().contains("event:catalogue-changed"));
+            assertTrue(memberStream.getResponse().getContentAsString().contains("event:catalogue-changed"));
+            mvc.perform(get(OFFERS + "/tipuri").session(member))
+                    .andExpect(content().string(org.hamcrest.Matchers.containsString("\"id\":" + fixture.id())));
+        } finally {
+            adminStream.getRequest().getAsyncContext().complete();
+            memberStream.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
+    void publishesOneOfferAndMappingOnReplay() throws Exception {
         var admin = login("admin@example.test");
         String operation = UUID.randomUUID().toString();
         var mapping = mapping(operation);
@@ -86,10 +121,134 @@ class StripeOfferProvisioningTest {
         create(admin, operation, TERMS.replace("1999", "2000"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("OFFER_OPERATION_CONFLICT"));
         mutation(put(OFFERS + "/" + id).contentType("application/json").content(TERMS), admin)
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("OFFER_STRIPE_MANAGED"));
-        mutation(put(OFFERS + "/" + id + "/arhiveaza"), admin).andExpect(status().isConflict());
+                .andExpect(status().isOk());
         mutation(put(OFFERS + "/4").contentType("application/json").content(TERMS), admin).andExpect(status().isOk());
     }
+
+    @Test
+    void synchronizesNamesAndAvailabilityAndKeepsBenefitsOnlyEditsLocal() throws Exception {
+        var admin = login("admin@example.test");
+        var fixture = mappedOffer(admin);
+        long id = fixture.id();
+        String price = fixture.mapping().priceId();
+        String product = fixture.mapping().productId();
+        editOffer(admin, id, UUID.randomUUID().toString(), TERMS.replace(",\"GROUP_CLASS_BOOKING\"", ""))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.entitlements[0]").value("GYM_ACCESS"));
+        verify(stripe, never()).updateProduct(anyString(), anyString(), any(), anyString());
+        String renamed = TERMS.replace("Stripe fixture", "Renamed fixture").replace("Synthetic description", "New description");
+        String editKey = UUID.randomUUID().toString();
+        editOffer(admin, id, editKey, renamed).andExpect(status().isOk());
+        verify(stripe).updateProduct(eq(product), eq(price),
+                argThat(offer -> offer.getDenumire().equals("Renamed fixture") && offer.getBeneficii().equals("New description")), eq(editKey));
+        String archiveKey = UUID.randomUUID().toString();
+        String restoreKey = UUID.randomUUID().toString();
+        mutation(put(OFFERS + "/" + id + "/arhiveaza").header("Idempotency-Key", archiveKey), admin)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.esteActiv").value(false));
+        mutation(put(OFFERS + "/" + id + "/activeaza").header("Idempotency-Key", restoreKey), admin)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.esteActiv").value(true));
+        mutation(put(OFFERS + "/" + id + "/arhiveaza").header("Idempotency-Key", archiveKey), admin)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.esteActiv").value(true));
+        verify(stripe).updateProduct(eq(product), eq(price), argThat(offer -> !offer.getEsteActiv()), eq(archiveKey));
+        verify(stripe).updateProduct(eq(product), eq(price), argThat(TipAbonament::getEsteActiv), eq(restoreKey));
+        verify(stripe, never()).createReplacementPrice(anyString(), any(), anyString());
+        create(admin, fixture.creationKey(), TERMS).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
+    void retriesPriceReplacementWithoutPublishingPartialChangesOrRewritingSnapshots() throws Exception {
+        var admin = login("admin@example.test");
+        var member = login("member.none@example.test");
+        var fixture = mappedOffer(admin);
+        long id = fixture.id();
+        String oldPrice = fixture.mapping().priceId();
+        String product = fixture.mapping().productId();
+        String operation = UUID.randomUUID().toString();
+        insertAttempt(fixture, "CLOSED");
+        var snapshots = jdbc.queryForList("SELECT * FROM stripe_checkout_attempts WHERE offer_id=?", id);
+        var memberships = jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id");
+        when(stripe.createReplacementPrice(eq(product), any(), eq(operation))).thenReturn("price_Replacement");
+        doThrow(new MembershipException(502, "STRIPE_OFFER_UPDATE_FAILED")).doNothing()
+                .when(stripe).updateProduct(eq(product), eq("price_Replacement"), any(), eq(operation));
+        String terms = TERMS.replace("1999", "2199").replace(":30", ":45");
+        editOffer(admin, id, operation, terms).andExpect(status().isBadGateway());
+        assertEquals(oldPrice, currentPrice(id));
+        mutation(post(OFFERS + "/checkout").contentType("application/json").content("{\"tipId\":" + id + "}"), member)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_OFFER_UNAVAILABLE"));
+        mutation(put(OFFERS + "/" + id + "/arhiveaza"), admin)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("OFFER_UPDATE_PENDING"));
+        provisionExisting(admin, id).andExpect(status().isConflict());
+        jdbc.execute("""
+                CREATE TRIGGER reject_test_offer_change BEFORE UPDATE ON stripe_offer_changes
+                WHEN NEW.resulting_price_id IS NOT NULL BEGIN SELECT RAISE(ABORT,'test rollback'); END
+                """);
+        try {
+            editOffer(admin, id, operation, terms).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error").value("OFFER_PROVISIONING_SAVE_FAILED"));
+            assertEquals(oldPrice, currentPrice(id));
+            assertEquals(1999L, jdbc.queryForObject("SELECT pret_bani FROM tipuri_abonament WHERE id=?", Long.class, id));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_test_offer_change");
+        }
+        editOffer(admin, id, operation, terms).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pretBani").value(2199)).andExpect(jsonPath("$.durataZile").value(45));
+        editOffer(admin, id, operation, terms).andExpect(status().isOk());
+        verify(stripe, times(3)).createReplacementPrice(eq(product), any(), eq(operation));
+        verify(stripe, times(2)).retirePrice(product, oldPrice, operation);
+        assertEquals("price_Replacement", currentPrice(id));
+        assertEquals(oldPrice, jdbc.queryForObject("SELECT previous_price_id FROM stripe_offer_changes WHERE operation_id=?", String.class, operation));
+        assertEquals(snapshots, jdbc.queryForList("SELECT * FROM stripe_checkout_attempts WHERE offer_id=?", id));
+        assertEquals(memberships, jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id"));
+        String session = "cs_test_Replacement";
+        when(stripe.createCheckout(anyString(), eq("price_Replacement"), anyString())).thenReturn(
+                new StripeOfferClient.CheckoutSession(session, "open", "https://checkout.stripe.com/g/pay/" + session));
+        mutation(post(OFFERS + "/checkout").contentType("application/json").content("{\"tipId\":" + id + "}"), member)
+                .andExpect(status().isOk());
+        var purchasedTerms = json.readTree(jdbc.queryForObject("SELECT offer_snapshot FROM stripe_checkout_attempts WHERE stripe_session_id=?",
+                String.class, session));
+        assertEquals(2199L, purchasedTerms.get("pretBani").asLong());
+        assertEquals(45, purchasedTerms.get("durataZile").asInt());
+        jdbc.update("UPDATE stripe_checkout_attempts SET state='CLOSED' WHERE stripe_session_id=?", session);
+    }
+
+    @Test
+    void blocksOfferChangesWithUnresolvedCheckout() throws Exception {
+        var admin = login("admin@example.test");
+        var fixture = mappedOffer(admin);
+        insertAttempt(fixture, "OPEN");
+        try {
+            mutation(put(OFFERS + "/" + fixture.id() + "/arhiveaza"), admin)
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("OFFER_CHECKOUT_PENDING"));
+            verify(stripe, never()).updateProduct(anyString(), anyString(), any(), anyString());
+        } finally {
+            jdbc.update("UPDATE stripe_checkout_attempts SET state='CLOSED' WHERE offer_id=?", fixture.id());
+        }
+    }
+
+    private void insertAttempt(MappedOffer fixture, String state) {
+        jdbc.update("""
+                INSERT INTO stripe_checkout_attempts VALUES (?,(SELECT id FROM users WHERE email='member.expired@example.test'),
+                    ?,'{}',?,?,'http://localhost:5173',0,?,?)
+                """, UUID.randomUUID().toString(), fixture.id(), ACCOUNT, fixture.mapping().priceId(), state,
+                "cs_test_" + fixture.id());
+    }
+
+    private String currentPrice(long id) {
+        return jdbc.queryForObject("SELECT stripe_price_id FROM stripe_offer_provisioning WHERE offer_id=?", String.class, id);
+    }
+
+    private MappedOffer mappedOffer(MockHttpSession admin) throws Exception {
+        String key = UUID.randomUUID().toString();
+        var mapping = mapping(key);
+        when(stripe.provision(any(), eq(key))).thenReturn(mapping);
+        var response = create(admin, key, TERMS).andExpect(status().isOk()).andReturn().getResponse();
+        return new MappedOffer(json.readTree(response.getContentAsString()).get("id").asLong(), key, mapping);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions editOffer(MockHttpSession admin, long id, String key, String terms) throws Exception {
+        return mutation(put(OFFERS + "/" + id).header("Idempotency-Key", key).contentType("application/json").content(terms), admin);
+    }
+
+    private record MappedOffer(long id, String creationKey, StripeOfferClient.Mapping mapping) {}
 
     @Test
     void rejectsUnauthorizedRequestsAndUnsupportedIntervalsBeforeStripe() throws Exception {
@@ -177,7 +336,7 @@ class StripeOfferProvisioningTest {
         for (var entry : json.readTree(catalogResponse.getContentAsString())) {
             if (entry.path("checkoutAvailable").asBoolean()) purchasableIds.add(entry.get("id").asLong());
         }
-        assertEquals(java.util.Set.copyOf(ids), purchasableIds);
+        assertTrue(purchasableIds.containsAll(ids));
         assertEquals(offersBefore, jdbc.queryForList("SELECT * FROM tipuri_abonament ORDER BY id"));
         assertEquals(benefitsBefore, jdbc.queryForList("SELECT * FROM offer_entitlements ORDER BY offer_id, code"));
         assertEquals(historyBefore, jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id"));
@@ -190,6 +349,7 @@ class StripeOfferProvisioningTest {
         mutation(post(OFFERS + "/checkout").contentType("application/json").content("{\"tipId\":" + ids.getLast() + "}"), member)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CHECKOUT_ALREADY_OPEN"));
         verify(stripe).createCheckout(anyString(), anyString(), anyString());
+        jdbc.update("UPDATE stripe_checkout_attempts SET state='CLOSED' WHERE stripe_session_id='cs_test_CatalogueFixture'");
     }
 
     @Test

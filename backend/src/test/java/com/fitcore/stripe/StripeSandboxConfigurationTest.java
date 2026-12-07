@@ -236,6 +236,59 @@ class StripeSandboxConfigurationTest {
     }
 
     @Test
+    void synchronizesCatalogueWithDistinctEndiveIdempotencyKeys() throws Exception {
+        HttpClient http = mock(HttpClient.class, CALLS_REAL_METHODS);
+        doAnswer(call -> {
+            StripeRequest request = call.getArgument(0);
+            String path = request.url().getPath();
+            if (path.equals("/v1/account")) return accountResponse(ACCOUNT);
+            if (path.equals("/v1/balance")) return response(200, "{\"object\":\"balance\",\"livemode\":false}");
+            assertThat(request.headers().firstValue("Stripe-Version")).contains("2026-11-18.endive");
+            var params = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request.params());
+            String key = request.headers().firstValue("Idempotency-Key").orElseThrow();
+            return switch (path) {
+                case "/v1/prices" -> {
+                    assertThat(key).isEqualTo("fitcore-v2-edit-synthetic-new_price");
+                    assertThat(params).contains("\"product\":\"prod_Existing\"", "\"unit_amount\":2199",
+                            "\"currency\":\"ron\"", "\"interval\":\"day\"", "\"interval_count\":45");
+                    yield response(200, """
+                            {"id":"price_New","object":"price","product":"prod_Existing","active":true,"livemode":false,
+                             "currency":"ron","unit_amount":2199,"recurring":{"interval":"day","interval_count":45}}
+                            """);
+                }
+                case "/v1/products/prod_Existing" -> {
+                    assertThat(key).isEqualTo("fitcore-v2-edit-synthetic-product");
+                    assertThat(params).contains("\"default_price\":\"price_New\"", "\"active\":false",
+                            "\"name\":\"Edited plan\"");
+                    assertThat(request.content().stringContent().split("&")).contains("description=");
+                    yield response(200, """
+                            {"id":"prod_Existing","object":"product","default_price":"price_New","active":false,
+                             "livemode":false,"name":"Edited plan","description":null}
+                            """);
+                }
+                case "/v1/prices/price_Old" -> {
+                    assertThat(key).isEqualTo("fitcore-v2-edit-synthetic-old_price");
+                    assertThat(params).contains("\"active\":false");
+                    yield response(200, """
+                            {"id":"price_Old","object":"price","product":"prod_Existing","active":false,"livemode":false}
+                            """);
+                }
+                default -> throw new AssertionError("Unexpected Stripe route");
+            };
+        }).when(http).request(any());
+        var client = new StripeOfferClient(client(http), ACCOUNT);
+        client.verifySandbox();
+        var offer = new TipAbonament();
+        offer.setPretBani(2199L);
+        offer.setDurataZile(45);
+        offer.setDenumire("Edited plan");
+        offer.setEsteActiv(false);
+        assertThat(client.createReplacementPrice("prod_Existing", offer, "synthetic")).isEqualTo("price_New");
+        client.updateProduct("prod_Existing", "price_New", offer, "synthetic");
+        client.retirePrice("prod_Existing", "price_Old", "synthetic");
+    }
+
+    @Test
     void hostedCheckoutValidatesTheDestinationSeparatelyFromTheFragment() {
         String id = "cs_test_Synthetic";
         String host = "https://checkout.stripe.com";

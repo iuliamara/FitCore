@@ -19,10 +19,103 @@ describe('hosted membership Checkout', () => {
       ...offer, id: 22, denumire: 'Local only', checkoutAvailable: undefined,
     }]))
   })
-  afterEach(() => { cleanup(); server.restore() })
+  afterEach(() => { cleanup(); server.restore(); vi.unstubAllGlobals() })
 
   const mount = (query = '') => render(<MemoryRouter initialEntries={['/member/membership' + query]}><App /></MemoryRouter>)
   const starts = () => server.requests.filter(request => request.method === 'POST' && request.path === '/abonamente/checkout')
+  const catalogueReads = () => server.requests.filter(request => request.method === 'GET' && request.path === '/abonamente/tipuri')
+
+  function mockCatalogueStream() {
+    const stream = Object.assign(new EventTarget(), { close: vi.fn() })
+    const eventSource = vi.fn(function () { return stream })
+    vi.stubGlobal('EventSource', eventSource)
+    return { stream, eventSource }
+  }
+
+  it('clears selection on changed terms or lost availability and requires the member to select again', async () => {
+    let catalogue = [{ ...offer, entitlements: ['GYM_ACCESS', 'GROUP_CLASS_BOOKING'] }]
+    server.on('GET', '/abonamente/tipuri', config => reply(config, catalogue))
+    mount()
+    const radio = () => screen.getByRole('radio', { name: /FitCore fixture/ })
+    await userEvent.click(await screen.findByRole('radio', { name: /FitCore fixture/ }))
+    expect(radio()).toBeChecked()
+    const focus = () => act(async () => window.dispatchEvent(new Event('focus')))
+
+    catalogue = [{ ...catalogue[0], entitlements: ['GROUP_CLASS_BOOKING', 'GYM_ACCESS'] }]
+    await focus()
+    expect(radio()).toBeChecked()
+
+    catalogue = [{ ...catalogue[0], pretBani: 2499 }]
+    await focus()
+    expect(screen.getByText(/^24,99 RON la fiecare/)).toBeVisible()
+    expect(radio()).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Plătește acum' })).not.toBeInTheDocument()
+
+    await userEvent.click(radio())
+    catalogue = [{ ...catalogue[0], checkoutAvailable: false }]
+    await focus()
+    expect(screen.queryByRole('radio', { name: /FitCore fixture/ })).not.toBeInTheDocument()
+    catalogue = [{ ...catalogue[0], checkoutAvailable: true }]
+    await focus()
+    expect(radio()).not.toBeChecked()
+    expect(starts()).toHaveLength(0)
+  })
+
+  it('coalesces catalogue events, reconciles after reconnect and closes the stream on navigation', async () => {
+    const { stream, eventSource } = mockCatalogueStream()
+    const first = deferred()
+    mount()
+    await screen.findByRole('radio', { name: /FitCore fixture/ })
+    expect(eventSource).toHaveBeenCalledWith('/api/abonamente/tipuri/events')
+    let updateReads = 0
+    server.on('GET', '/abonamente/tipuri', async config => {
+      if (++updateReads === 1) {
+        await first.promise
+        return reply(config, [offer])
+      }
+      return reply(config, [{ ...offer, durataZile: 45 }])
+    })
+    await act(async () => {
+      stream.dispatchEvent(new Event('catalogue-changed'))
+      stream.dispatchEvent(new Event('catalogue-changed'))
+      stream.dispatchEvent(new Event('catalogue-changed'))
+    })
+    expect(catalogueReads()).toHaveLength(2)
+    await act(async () => first.resolve())
+    expect(screen.getByText(/^19,99 RON la fiecare 45/)).toBeVisible()
+    expect(catalogueReads()).toHaveLength(3)
+
+    server.on('GET', '/abonamente/tipuri', config => reply(config, [{ ...offer, durataZile: 60 }]))
+    await act(async () => stream.dispatchEvent(new Event('open')))
+    expect(screen.getByText(/^19,99 RON la fiecare 60/)).toBeVisible()
+
+    const outstanding = deferred()
+    server.on('GET', '/abonamente/tipuri', async config => {
+      await outstanding.promise
+      return reply(config, [offer])
+    })
+    await act(async () => stream.dispatchEvent(new Event('catalogue-changed')))
+    const request = catalogueReads().at(-1)
+    await userEvent.click(screen.getByRole('link', { name: 'Profilul meu' }))
+    expect(stream.close).toHaveBeenCalled()
+    expect(request.config.signal.aborted).toBe(true)
+    await act(async () => { outstanding.resolve(); stream.dispatchEvent(new Event('catalogue-changed')) })
+    expect(catalogueReads()).toHaveLength(5)
+
+    await userEvent.click(screen.getByRole('link', { name: 'Abonament' }))
+    expect(await screen.findByText(/^19,99 RON la fiecare 30/)).toBeVisible()
+    expect(catalogueReads()).toHaveLength(6)
+  })
+
+  it('refreshes the administrator catalogue when another client changes it', async () => {
+    const { stream } = mockCatalogueStream()
+    server.setAccount(accounts.ADMIN)
+    render(<MemoryRouter initialEntries={['/admin/subscriptions']}><App /></MemoryRouter>)
+    await screen.findByRole('cell', { name: 'FitCore fixture' })
+    server.on('GET', '/abonamente/tipuri', config => reply(config, [{ ...offer, denumire: 'Edited remotely' }]))
+    await act(async () => stream.dispatchEvent(new Event('catalogue-changed')))
+    expect(screen.getByRole('cell', { name: 'Edited remotely' })).toBeVisible()
+  })
 
   it('only offers paid selection for mapped plans and redirects after a single request', async () => {
     const response = deferred()

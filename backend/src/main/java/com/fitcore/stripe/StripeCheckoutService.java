@@ -51,7 +51,8 @@ public class StripeCheckoutService {
         var client = stripe.getIfAvailable();
         if (client == null || !client.verified()) return Set.of();
         return new HashSet<>(jdbc.queryForList("""
-                SELECT offer_id FROM stripe_offer_provisioning WHERE state='READY' AND stripe_account_id=?
+                SELECT p.offer_id FROM stripe_offer_provisioning p WHERE p.state='READY' AND p.stripe_account_id=?
+                AND NOT EXISTS (SELECT 1 FROM stripe_offer_changes c WHERE c.offer_id=p.offer_id AND c.resulting_price_id IS NULL)
                 """, Long.class, client.accountId()));
     }
 
@@ -135,8 +136,9 @@ public class StripeCheckoutService {
             var offer = offers.findById(offerId).filter(item -> item.disponibil())
                     .orElseThrow(() -> blocked("CHECKOUT_OFFER_UNAVAILABLE"));
             String price = jdbc.queryForList("""
-                    SELECT stripe_price_id FROM stripe_offer_provisioning
-                    WHERE offer_id=? AND stripe_account_id=? AND state='READY'
+                    SELECT p.stripe_price_id FROM stripe_offer_provisioning p
+                    WHERE p.offer_id=? AND p.stripe_account_id=? AND p.state='READY'
+                    AND NOT EXISTS (SELECT 1 FROM stripe_offer_changes c WHERE c.offer_id=p.offer_id AND c.resulting_price_id IS NULL)
                     """, String.class, offerId, account).stream().findFirst()
                     .orElseThrow(() -> blocked("CHECKOUT_OFFER_UNAVAILABLE"));
             var existing = unresolved(member);

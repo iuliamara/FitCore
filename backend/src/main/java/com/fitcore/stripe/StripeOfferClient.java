@@ -5,9 +5,14 @@ import com.fitcore.model.TipAbonament;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Product;
+import com.stripe.model.Price;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.ProductCreateParams;
+import com.stripe.param.ProductUpdateParams;
+import com.stripe.param.PriceCreateParams;
+import com.stripe.param.PriceUpdateParams;
+import com.stripe.param.common.EmptyParam;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.util.Map;
 import java.util.Objects;
@@ -140,15 +145,73 @@ public class StripeOfferClient {
             throw new MembershipException(502, "STRIPE_PROVISIONING_FAILED");
         }
         var price = product == null ? null : product.getDefaultPriceObject();
-        if (price == null || !Boolean.FALSE.equals(product.getLivemode()) || !Boolean.FALSE.equals(price.getLivemode())
-                || !validId(product.getId(), "prod_") || !validId(price.getId(), "price_")
-                || !product.getId().equals(price.getProduct()) || !"ron".equals(price.getCurrency())
-                || !Objects.equals(offer.getPretBani(), price.getUnitAmount()) || price.getRecurring() == null
-                || !"day".equals(price.getRecurring().getInterval())
-                || !Objects.equals(offer.getDurataZile().longValue(), price.getRecurring().getIntervalCount())) {
+        if (product == null || !Boolean.FALSE.equals(product.getLivemode()) || !validId(product.getId(), "prod_")
+                || !matchesPrice(price, product.getId(), offer)) {
             throw new MembershipException(502, "STRIPE_PROVISIONING_FAILED");
         }
         return new Mapping(product.getId(), price.getId());
+    }
+
+    String createReplacementPrice(String productId, TipAbonament offer, String operationId) {
+        var params = PriceCreateParams.builder().setProduct(productId).setCurrency("ron").setUnitAmount(offer.getPretBani())
+                .setRecurring(PriceCreateParams.Recurring.builder().setInterval(PriceCreateParams.Recurring.Interval.DAY)
+                        .setIntervalCount(offer.getDurataZile().longValue()).build())
+                .putMetadata("fitcore_source", "fitcore_v2").putMetadata("fitcore_operation", operationId).build();
+        var price = updateCatalogue("new_price", operationId,
+                options -> client.v1().prices().create(params, options));
+        if (!matchesPrice(price, productId, offer) || !Boolean.TRUE.equals(price.getActive())) {
+            throw catalogueFailure("new_price_response", operationId);
+        }
+        return price.getId();
+    }
+
+    void updateProduct(String productId, String priceId, TipAbonament offer, String operationId) {
+        var params = ProductUpdateParams.builder().setName(offer.getDenumire()).setActive(offer.getEsteActiv()).setDefaultPrice(priceId);
+        String description = offer.getBeneficii();
+        boolean blank = description == null || description.isBlank();
+        if (blank) params.setDescription(EmptyParam.EMPTY); else params.setDescription(description);
+        var product = updateCatalogue("product", operationId,
+                options -> client.v1().products().update(productId, params.build(), options));
+        if (product == null || !productId.equals(product.getId()) || !Boolean.FALSE.equals(product.getLivemode())
+                || !priceId.equals(product.getDefaultPrice()) || !Objects.equals(offer.getEsteActiv(), product.getActive())
+                || !offer.getDenumire().equals(product.getName())
+                || !(blank ? product.getDescription() == null || product.getDescription().isBlank() : description.equals(product.getDescription()))) {
+            throw catalogueFailure("product_response", operationId);
+        }
+    }
+
+    void retirePrice(String productId, String priceId, String operationId) {
+        var price = updateCatalogue("old_price", operationId,
+                options -> client.v1().prices().update(priceId, PriceUpdateParams.builder().setActive(false).build(), options));
+        if (price == null || !priceId.equals(price.getId()) || !productId.equals(price.getProduct())
+                || !Boolean.FALSE.equals(price.getLivemode()) || !Boolean.FALSE.equals(price.getActive())) {
+            throw catalogueFailure("old_price_response", operationId);
+        }
+    }
+
+    private <T> T updateCatalogue(String stage, String operationId, CatalogueRequest<T> request) {
+        if (!verified) throw new MembershipException(503, "STRIPE_PROVISIONING_FAILED");
+        try {
+            return request.execute(RequestOptions.builder().setIdempotencyKey("fitcore-v2-edit-" + operationId + "-" + stage).build());
+        } catch (StripeException | RuntimeException failure) {
+            throw catalogueFailure(stage, operationId);
+        }
+    }
+
+    private static MembershipException catalogueFailure(String stage, String operationId) {
+        LOG.warn("Stripe offer synchronization failed: stage={} operation={}", stage, operationId);
+        return new MembershipException(502, "STRIPE_OFFER_UPDATE_FAILED");
+    }
+
+    @FunctionalInterface
+    private interface CatalogueRequest<T> { T execute(RequestOptions options) throws StripeException; }
+
+    private static boolean matchesPrice(Price price, String productId, TipAbonament offer) {
+        return price != null && Boolean.FALSE.equals(price.getLivemode()) && validId(price.getId(), "price_")
+                && productId.equals(price.getProduct()) && "ron".equals(price.getCurrency())
+                && Objects.equals(offer.getPretBani(), price.getUnitAmount()) && price.getRecurring() != null
+                && "day".equals(price.getRecurring().getInterval())
+                && Objects.equals(offer.getDurataZile().longValue(), price.getRecurring().getIntervalCount());
     }
 
     private static boolean validId(String id, String prefix) {

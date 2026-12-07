@@ -1,19 +1,32 @@
 package com.fitcore.controller;
 
 import com.fitcore.dto.business.*;
+import com.fitcore.membership.MembershipCatalogueEvents;
 import com.fitcore.service.AbonamentService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/abonamente")
 public class AbonamentController {
     private final AbonamentService service;
-    public AbonamentController(AbonamentService service) { this.service = service; }
+    private final MembershipCatalogueEvents catalogueEvents;
+    public AbonamentController(AbonamentService service, MembershipCatalogueEvents catalogueEvents) {
+        this.service = service;
+        this.catalogueEvents = catalogueEvents;
+    }
     @GetMapping("/tipuri")
     public List<OfferResponse> getTipuri() { return service.getAllTipuri(); }
+    @GetMapping(value = "/tipuri/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> catalogueEvents() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
+                .body(catalogueEvents.subscribe());
+    }
     @GetMapping("/client/{clientId}/activ")
     public ResponseEntity<MembershipResponse> getAbonamentActiv(@PathVariable Long clientId) {
         var membership = service.getAbonamentActiv(clientId);
@@ -65,15 +78,18 @@ public class AbonamentController {
         return service.provisionExisting(id);
     }
     @PutMapping("/{id}")
-    public OfferResponse update(@PathVariable Long id, @RequestBody OfferRequest request) {
-        return service.updateTipAbonament(id, request);
+    public OfferResponse update(@PathVariable Long id, @RequestBody OfferRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
+        return service.updateTipAbonament(id, request, operationId);
     }
     @PutMapping("/{id}/activeaza")
-    public OfferResponse reactivate(@PathVariable Long id, @RequestBody(required = false) BusinessRequest ignored) {
-        return service.activeazaTip(id);
+    public OfferResponse reactivate(@PathVariable Long id, @RequestBody(required = false) BusinessRequest ignored,
+            @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
+        return service.setActive(id, true, operationId);
     }
     @PutMapping("/{id}/arhiveaza")
-    public OfferResponse archive(@PathVariable Long id, @RequestBody(required = false) BusinessRequest ignored) {
-        return service.arhiveazaTip(id);
+    public OfferResponse archive(@PathVariable Long id, @RequestBody(required = false) BusinessRequest ignored,
+            @RequestHeader(name = "Idempotency-Key", required = false) String operationId) {
+        return service.setActive(id, false, operationId);
     }
 }

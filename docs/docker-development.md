@@ -205,9 +205,8 @@ the disposable password for your demo volume. [Stripe API keys](https://docs.str
 FitCore sends one Product-create request with `default_price_data`, allowing
 the Product description and a recurring default Price in the same request.
 Stripe offers accept 1-1095 fixed days. Stripe mode disables payment-free
-membership mutations. FitCore blocks local edits,
-archiving and reactivation of mapped offers until those actions can synchronize
-with Stripe. [Stripe Product creation](https://docs.stripe.com/api/products/create)
+membership mutations. The existing administrator actions synchronize mapped
+offers with their sandbox account. [Stripe Product creation](https://docs.stripe.com/api/products/create)
 
 V4 keeps failed or interrupted attempts in `PENDING` without publishing an
 offer. Keep the same tab and submit the same offer terms to retry. The browser
@@ -267,6 +266,41 @@ Sign in as a member without an active or unresolved subscription. Open
 local simulation controls are absent. If the demo terms are unchanged, the
 periods are 30, 90, and 365 days. In Stripe, verify that rerunning provisioning
 keeps the existing Product and Price mappings.
+
+## Verify administrator changes to mapped offers
+
+Use the existing Compose volume and private sandbox configuration with
+`FITCORE_STRIPE_ENABLED=true`.
+
+~~~powershell
+Set-Location C:\ISS\gym-app
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker up -d --build --wait backend frontend
+~~~
+
+1. Sign in as an administrator at [http://localhost:5173](http://localhost:5173).
+   Open **Gestionare abonamente** and choose a mapped sandbox offer whose
+   Checkout attempts are closed or fulfilled. Note its current Product and
+   default Price in Stripe.
+2. Edit the name and description. Verify the same Product and default Price
+   in Stripe. Edit the price or duration and check that Stripe now shows a
+   new recurring default Price with the exact RON amount and day count. Find
+   the old Price by its original ID and verify it is archived.
+3. Change a structured benefit. Verify the member catalogue shows the updated
+   benefit and existing memberships still show their purchased benefits.
+4. Archive and reactivate the offer. Confirm the Product changes availability
+   in Stripe and the member catalogue follows it. The current Price is reused
+   and existing subscriptions retain their original Price.
+5. To verify the guard, leave a sandbox Checkout open for that offer and try
+   another admin change. Close the Session through FitCore and retry the change.
+
+V7 records Stripe edit operations and previous and resulting Price IDs. A
+partially completed change blocks new Checkout for the offer until the same
+change succeeds. Retry the original action and values in the same browser
+profile so the admin page can reuse the saved operation key. Pending changes
+older than 23 hours need reconciliation before proceeding. Check the sandbox
+Product, default Price and replacement Price metadata using the operation
+ID reported by the backend synchronization diagnostic.
 
 ## Verify Stripe Hosted Checkout
 
@@ -439,7 +473,7 @@ if ($backupExit -ne 0) { throw 'Backup copy failed.' }
 ## Verify the Compose setup
 
 Use the demo startup commands above. On a fresh volume, the log should show
-successful migrations V1 through V6 and demo fixture initialization. Both
+successful migrations V1 through V7 and demo fixture initialization. Both
 services should become `healthy`. The two readiness requests should return 200.
 
 ~~~powershell
