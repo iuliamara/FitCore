@@ -87,6 +87,14 @@ class AuthorizationContractTest {
         return (MockHttpSession) send(post("/api/auth/login"), null, Map.of("email", email(role), "password", PASSWORD), 200).getRequest().getSession();
     }
     private JsonNode body(MvcResult result) throws Exception { return json.readTree(result.getResponse().getContentAsString()); }
+    private long classAvailability(MockHttpSession session, long classId) throws Exception {
+        for (JsonNode groupClass : body(send(get("/api/clase"), session, null, 200))) {
+            if (groupClass.required("id").asLong() == classId) {
+                return groupClass.required("locuriDisponibile").asLong();
+            }
+        }
+        throw new AssertionError("Class missing from catalog: " + classId);
+    }
     private Map<String, Object> classBody() { return new HashMap<>(Map.of("tip", "Contract fixture", "dataOra", "2035-04-05T10:00:00", "capacitateMaxima", 8)); }
     private Map<String, Object> offerBody() { return new HashMap<>(Map.of("denumire", "Contract fixture", "pretBani", 1999, "moneda", "RON", "entitlements", List.of("GYM_ACCESS"), "durataZile", 30, "beneficii", "Synthetic")); }
     private Map<String, Object> planBody(long client) { return new HashMap<>(Map.of("clientId", client, "tipPlan", "Contract fixture", "exercitii", List.of(Map.of("nume", "Synthetic exercise", "serii", 3, "repetari", 10)))); }
@@ -238,12 +246,30 @@ class AuthorizationContractTest {
         JsonNode reservation = body(send(post("/api/rezervari"), session, Map.of("clasaId", 1), 200));
         assertFalse(reservation.has("client")); assertEquals(1, reservation.get("clasa").get("id").asLong());
         assertEquals(actor, jdbc.queryForObject("SELECT client_id FROM rezervari WHERE id=?", Long.class, reservation.get("id").asLong()));
+        assertEquals(places - 1, reservation.required("clasa").required("locuriDisponibile").asLong());
+        assertEquals(places - 1, classAvailability(session, 1));
         send(delete("/api/rezervari/"+reservation.get("id").asLong()), session, null, 200);
+        assertEquals(places, classAvailability(session, 1));
         assertEquals(places, jdbc.queryForObject("SELECT locuri_disponibile FROM clase_grup WHERE id=1", Long.class));
         JsonNode coaching = body(send(post("/api/colaborari/solicita"), session, Map.of("trainerId", 2), 200));
         assertEquals(actor, jdbc.queryForObject("SELECT client_id FROM colaborari WHERE id=?", Long.class, coaching.get("id").asLong()));
         assertEquals("pending", jdbc.queryForObject("SELECT status FROM colaborari WHERE id=?", String.class, coaching.get("id").asLong()));
         assertTrue(body(send(get("/api/colaborari/client/"+actor+"/pending-trainers"), session, null, 200)).toString().contains("2"));
+    }
+    @Test void createsALocalOfferWithoutStripeOrAProvisioningRecord() throws Exception {
+        var terms = offerBody();
+        terms.put("durataZile", 1096);
+        String operation = UUID.randomUUID().toString();
+        var result = body(send(post("/api/abonamente").header("Idempotency-Key", operation), login("ADMIN"), terms, 200));
+        long offerId = result.required("id").asLong();
+        try {
+            assertTrue(result.required("disponibil").asBoolean());
+            assertEquals(1096, result.required("durataZile").asInt());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM stripe_offer_provisioning WHERE operation_id=?", Integer.class, operation));
+        } finally {
+            jdbc.update("DELETE FROM offer_entitlements WHERE offer_id=?", offerId);
+            jdbc.update("DELETE FROM tipuri_abonament WHERE id=?", offerId);
+        }
     }
     @Test void trainerPlanCreationRequiresAcceptedRelationshipAndUsesOnlyServerIdentity() throws Exception {
         var trainer = login("ANTRENOR"); var before = snapshot();
@@ -335,7 +361,7 @@ class AuthorizationContractTest {
             assertThrows(AccessDeniedException.class, () -> memberships.getAbonamentActiv(4L));
             assertThrows(AccessDeniedException.class, () -> reservations.cancelRezervare(jdbc.queryForObject("SELECT min(id) FROM rezervari WHERE client_id=4", Long.class)));
             assertThrows(AccessDeniedException.class, () -> classes.createClasa(new ClassRequest()));
-            assertThrows(AccessDeniedException.class, () -> memberships.addTipAbonament(new OfferRequest()));
+            assertThrows(AccessDeniedException.class, () -> memberships.addTipAbonament(new OfferRequest(), null));
             assertThrows(AccessDeniedException.class, () -> plans.createPlan(new PlanAntrenamentRequest()));
             assertThrows(AccessDeniedException.class, () -> auth.updateProfile(4L, new ProfileRequest()));
             assertThrows(AccessDeniedException.class, () -> beans.getBean(AntrenorService.class).syncAntrenoriTable());

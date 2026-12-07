@@ -33,7 +33,7 @@ class CredentialMigrationTest {
     private Flyway upgrade(DataSource source, String profile) {
         return Flyway.configure().dataSource(source).locations("classpath:db/migration")
                 .javaMigrations(new V2__secure_passwords(encoder))
-                .placeholders(Map.of("fitcore_environment", profile)).cleanDisabled(true).load();
+                .placeholders(Map.of("fitcore_environment", profile)).target("2").cleanDisabled(true).load();
     }
     private void account(JdbcTemplate jdbc, long id, String email, String password, String role) {
         jdbc.update("INSERT INTO users(id,nume,email,parola,rol) VALUES (?,'Synthetic legacy account',?,?,?)", id, email, password, role);

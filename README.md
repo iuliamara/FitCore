@@ -4,6 +4,30 @@ FitCore contains a React frontend in frontend/ and a Java Spring Boot backend in
 backend/. Run the commands below from the project root. The root package.json
 manages the frontend dependencies.
 
+## Docker Compose development
+
+Start Docker Desktop in Linux container mode. From the project root in PowerShell:
+
+~~~powershell
+$env:COMPOSE_DISABLE_ENV_FILE = '1'
+docker compose up -d --build
+docker compose ps
+~~~
+
+Open the frontend at [http://localhost:5173](http://localhost:5173). The backend
+uses [http://localhost:8081](http://localhost:8081) and the dedicated Compose
+SQLite volume. The default `dev` profile starts with an empty database. See the
+[Docker development guide](docs/docker-development.md) for demo accounts, hot
+reload, privacy settings, verification, and backups. The native toolchain and
+commands below are also supported.
+
+Stripe sandbox verification is off by default. To enable it, set the three
+`FITCORE_STRIPE_*` variables in your private `.env.docker` and run
+`docker compose --env-file .env.docker up -d --build --wait`. The backend checks
+the credential's account and balance mode before it becomes ready. See the
+[sandbox verification procedure](docs/docker-development.md#verify-the-stripe-sandbox)
+for the settings and an isolated verification command.
+
 ## Supported toolchain
 
 | Tool | Project requirement | Verified local version |
@@ -73,7 +97,7 @@ npm.cmd run preview
 ~~~
 
 Vite's root is frontend/, its entry is frontend/index.html, and its output is
-frontend/dist/. Vite proxies /api to the backend on 127.0.0.1:8081. ESLint excludes
+frontend/dist/. Native Vite proxies /api to 127.0.0.1:8081 by default. ESLint excludes
 dependency directories, generated frontend/Java output, coverage, Gradle caches
 and bundled/local build tools.
 
@@ -181,9 +205,15 @@ for future billing decisions, and [Task 06 verification](docs/task06-verificatio
 for actual tests, browser workflows, upgrade evidence and protected-file hashes.
 
 Payment-free acquisition/renewal/replacement/ending is disabled by default in
-development. The explicit demo profile opts in; FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false
-disables it there too. The UI labels enabled actions as simulations, without
-payment confirmations. No Stripe integration or real payment processing exists.
+development. With Stripe disabled, the demo profile opts in and
+`FITCORE_LOCAL_MEMBERSHIPS_ENABLED=false` turns it off. Stripe mode always blocks
+local simulation. New administrator offers can create a sandbox Product and
+recurring Price, and administrators can map existing offers in place. V4 stores
+the mapping and provisioning state. See [existing offer provisioning](docs/docker-development.md#provision-existing-membership-offers).
+Members can select a mapped offer and open Stripe Hosted Checkout. V5 records
+the Checkout attempt. V6 records the first verified sandbox card payment and its
+membership period. See [Hosted Checkout verification](docs/docker-development.md#verify-stripe-hosted-checkout)
+and [initial fulfillment with the Compose listener](docs/docker-development.md#verify-initial-stripe-fulfillment).
 
 Record and compare both original database files before and after verification:
 

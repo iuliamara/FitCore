@@ -1,0 +1,111 @@
+name: fitcore-v2
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      FITCORE_SERVER_PORT: "8081"
+      SPRING_PROFILES_ACTIVE: ${FITCORE_DOCKER_PROFILE:-dev}
+      FITCORE_DB_PATH: /var/lib/fitcore/data/fitcore-${FITCORE_DOCKER_PROFILE:-dev}.db
+      FITCORE_DB_FOREIGN_KEYS: "true"
+      FITCORE_DEMO_PASSWORD: ${FITCORE_DOCKER_DEMO_PASSWORD:-}
+      FITCORE_DEMO_DAYS: ${FITCORE_DOCKER_DEMO_DAYS:-365}
+      FITCORE_LOCAL_MEMBERSHIPS_ENABLED: ${FITCORE_DOCKER_LOCAL_MEMBERSHIPS_ENABLED:-false}
+      FITCORE_STRIPE_ENABLED: ${FITCORE_STRIPE_ENABLED:-false}
+      FITCORE_STRIPE_SECRET_KEY: ${FITCORE_STRIPE_SECRET_KEY:-}
+      FITCORE_STRIPE_WEBHOOK_SECRET: ${FITCORE_STRIPE_WEBHOOK_SECRET:-}
+      FITCORE_STRIPE_ACCOUNT_ID: ${FITCORE_STRIPE_ACCOUNT_ID:-}
+      FITCORE_STRIPE_CHECKOUT_ORIGIN: ${FITCORE_STRIPE_CHECKOUT_ORIGIN:-http://localhost:5173}
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - sqlite-v2:/var/lib/fitcore
+    networks:
+      - application
+      - host-access
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --quiet
+        - --timeout=3
+        - --tries=1
+        - --output-document=/dev/null
+        - http://127.0.0.1:8081/api/health/ready
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      FITCORE_API_PROXY_TARGET: http://backend:8081
+      FITCORE_VITE_USE_POLLING: "true"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./frontend/src:/app/frontend/src:ro
+      - ./frontend/public:/app/frontend/public:ro
+      - ./frontend/index.html:/app/frontend/index.html:ro
+      - ./frontend/api.js:/app/frontend/api.js:ro
+      - ./vite.config.js:/app/vite.config.js:ro
+    networks:
+      - application
+      - host-access
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          Promise.all(['/', '/api/health/ready'].map(path => fetch('http://127.0.0.1:5173' + path)))
+          .then(responses => process.exit(responses.every(response => response.ok) ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+
+  stripe-cli:
+    image: stripe/stripe-cli:v1.56.0
+    profiles: [stripe-webhooks]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$STRIPE_API_KEY" in
+          sk_test_?*|rk_test_?*) ;;
+          *) echo "Stripe listener requires the FitCore sandbox key." >&2; exit 1 ;;
+        esac
+        exec /bin/stripe "$$@"
+      - stripe-cli
+    command: [listen, --latest, --events, "checkout.session.completed,invoice.paid", --forward-to, http://backend:8081/api/billing/webhooks/stripe]
+    environment:
+      STRIPE_API_KEY: ${FITCORE_STRIPE_SECRET_KEY:-}
+      STRIPE_DEVICE_NAME: fitcore-v2-compose
+      STRIPE_NO_AUTO_UPDATE: "1"
+    networks:
+      - application
+      - host-access
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  sqlite-v2:
+
+networks:
+  application:
+    internal: true
+  # A bridge with host connectivity is needed for published loopback ports.
+  host-access:
+    driver: bridge
