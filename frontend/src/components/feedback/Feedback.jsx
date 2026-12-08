@@ -1,7 +1,10 @@
+import { LoaderCircle } from 'lucide-react'
 import { businessErrorMessage } from '../../../api'
 
 export function LoadingState({ children = 'Se încarcă...' }) {
-  return <div className="empty-state" role="status" aria-live="polite">{children}</div>
+  return <div className="empty-state loading-state" role="status" aria-live="polite">
+    <LoaderCircle className="loading-icon" size={19} aria-hidden="true" />{children}
+  </div>
 }
 
 export function EmptyState({ children }) {

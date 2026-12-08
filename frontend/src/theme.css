@@ -1,0 +1,121 @@
+:root {
+  --font-body: "Segoe UI", system-ui, sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-control: 0.65rem;
+  --radius-card: 1.125rem;
+  --radius-pill: 100vmax;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-fast: 160ms;
+  --motion-panel: 260ms;
+  --lime: #b6ff00;
+
+  color-scheme: dark;
+  --canvas: #090b0d;
+  --surface: #191d24;
+  --surface-raised: #222730;
+  --field: #12151a;
+  --text: #f6f7fa;
+  --muted: #a9b2bf;
+  --line: #323945;
+  --field-line: #656f7f;
+  --accent: var(--lime);
+  --accent-contrast: #162000;
+  --accent-hover: #cdff52;
+  --ambient: #a855f7;
+  --success: #00e5a0;
+  --success-surface: #12362d;
+  --warning: #ffda92;
+  --warning-surface: #382a17;
+  --danger: #ffb5bd;
+  --danger-surface: #3a2028;
+  --info: #c1e0ff;
+  --info-surface: #1d3048;
+  --vip: #e3c2ff;
+  --vip-surface: #37254b;
+  --shadow-card: 0 12px 30px rgb(0 0 0 / 16%);
+
+  --rail: #111419;
+  --rail-text: #f6f7fa;
+  --rail-muted: #a9b2bf;
+  --rail-line: rgb(255 255 255 / 13%);
+  --rail-hover: rgb(255 255 255 / 8%);
+}
+
+[data-theme="ADMIN"] {
+  color-scheme: light;
+  --canvas: #f4f1e8;
+  --surface: #fff;
+  --surface-raised: #eeeee7;
+  --field: #fff;
+  --text: #142e24;
+  --muted: #536559;
+  --line: #d7ddd4;
+  --field-line: #7d8b7f;
+  --accent: #205c40;
+  --accent-contrast: #fff;
+  --accent-hover: #142e24;
+  --ambient: #205c40;
+  --success: #205c40;
+  --success-surface: #e1f3e7;
+  --warning: #704400;
+  --warning-surface: #fff0cf;
+  --danger: #9c2637;
+  --danger-surface: #fde9ec;
+  --info: #24536c;
+  --info-surface: #e3f2f8;
+  --vip: #604382;
+  --vip-surface: #f2eafb;
+  --shadow-card: 0 12px 30px rgb(20 46 36 / 6%);
+
+  --rail: #142e24;
+  --rail-muted: #c0d0c4;
+}
+
+[data-theme="ANTRENOR"] {
+  --canvas: #0c111b;
+  --surface: #192232;
+  --surface-raised: #212d41;
+  --field: #111926;
+  --line: #39475e;
+  --field-line: #728299;
+  --accent: #59ecd5;
+  --accent-contrast: #062821;
+  --accent-hover: #9affed;
+  --ambient: #667cff;
+  --rail: #101927;
+  --rail-muted: #b3c2d6;
+}
+
+:root, [data-theme] {
+  --action: var(--accent);
+  --action-contrast: var(--accent-contrast);
+  --action-hover: var(--accent-hover);
+  --focus: var(--accent);
+}
+
+.app-layout {
+  --rail-width: 16.25rem;
+  --header-height: 4.25rem;
+  --shell-gutter: clamp(1rem, 3.2vw, 3rem);
+  --rail-accent: var(--accent);
+  --rail-accent-text: var(--accent-contrast);
+}
+
+.app-layout[data-theme="ADMIN"] {
+  --rail-accent: var(--lime);
+  --rail-accent-text: #162000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-panel: 0ms;
+  }
+}

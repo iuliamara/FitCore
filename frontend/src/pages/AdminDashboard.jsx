@@ -7,7 +7,7 @@ function AdminDashboard() {
           <p className="subtitle">Rezumatul general al sălii.</p>
         </div>
 
-        <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+        <div className="cards-grid">
           <div className="metric-card">
             <div className="metric-label">Clienți activi</div>
             <div className="metric-value">142</div>
