@@ -11,6 +11,7 @@
 
 .app-layout[data-collapsed="true"] { --rail-width: 5rem; }
 .workspace { min-width: 0; }
+:root:has(.app-layout) { scroll-padding-block-start: var(--header-height); }
 
 .app-header {
   position: sticky;
@@ -40,7 +41,6 @@
   width: min(100%, 92rem);
   margin-inline: auto;
   padding: clamp(1.5rem, 4vw, 3.5rem) var(--shell-gutter) 3rem;
-  scroll-margin-top: var(--header-height);
 }
 
 .main-content:focus { outline: none; }
@@ -206,6 +206,6 @@
 
 /* Keep this breakpoint aligned with the workspace media query. */
 @media (max-width: 760px) {
-  .app-layout { grid-template-columns: minmax(0, 1fr); --header-height: 4rem; }
+  .app-layout { grid-template-columns: minmax(0, 1fr); }
   .app-header { justify-content: space-between; }
 }

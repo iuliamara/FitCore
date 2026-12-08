@@ -38,7 +38,7 @@ describe('class availability on the member routes', () => {
 
   afterEach(() => { cleanup(); server.restore() })
 
-  const classRow = () => within(screen.getByRole('row', { name: new RegExp(className) }))
+  const classCard = () => within(screen.getByRole('article', { name: className }))
 
   async function openSchedule() {
     render(<MemoryRouter initialEntries={['/member/classes']}><App /></MemoryRouter>)
@@ -47,30 +47,30 @@ describe('class availability on the member routes', () => {
 
   it('shows the server availability and reserved status after a successful reservation', async () => {
     await openSchedule()
-    expect(classRow().getByRole('cell', { name: '3/5' })).toBeVisible()
+    expect(classCard().getByText('3/5', { exact: true })).toBeVisible()
     groupClass.locuriDisponibile = 2 // Another member booked after this page loaded.
-    await userEvent.click(classRow().getByRole('button', { name: 'Rezervă' }))
+    await userEvent.click(classCard().getByRole('button', { name: 'Rezervă' }))
 
-    expect(await screen.findByRole('cell', { name: '1/5' })).toBeVisible()
-    expect(classRow().getByRole('cell', { name: 'Rezervat', exact: true })).toBeVisible()
-    expect(classRow().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
+    expect(await screen.findByText('1/5', { exact: true })).toBeVisible()
+    expect(classCard().getByText('Rezervat', { exact: true })).toBeVisible()
+    expect(classCard().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
   })
 
   it('marks a class full after the last place is booked and offers no further reservation', async () => {
     groupClass.locuriDisponibile = 1
     await openSchedule()
-    await userEvent.click(classRow().getByRole('button', { name: 'Rezervă' }))
+    await userEvent.click(classCard().getByRole('button', { name: 'Rezervă' }))
 
-    expect(await screen.findByRole('cell', { name: '0/5' })).toBeVisible()
-    expect(classRow().getByRole('cell', { name: 'Complet' })).toBeVisible()
-    expect(classRow().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
+    expect(await screen.findByText('0/5', { exact: true })).toBeVisible()
+    expect(classCard().getByText('Complet', { exact: true })).toBeVisible()
+    expect(classCard().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
   })
 
   it('offers no reservation for an unbooked class with zero availability', async () => {
     groupClass.locuriDisponibile = 0
     await openSchedule()
 
-    const fullButton = classRow().getByRole('button', { name: 'Complet' })
+    const fullButton = classCard().getByRole('button', { name: 'Complet' })
     expect(fullButton).toBeDisabled()
     await userEvent.click(fullButton)
     expect(server.requests.filter(request => request.method === 'POST' && request.path === '/rezervari')).toHaveLength(0)
@@ -79,11 +79,11 @@ describe('class availability on the member routes', () => {
   it('preserves availability and enables retry when a reservation fails', async () => {
     server.on('POST', '/rezervari', config => reply(config, { error: 'MEMBERSHIP_REQUIRED' }, 422))
     await openSchedule()
-    await userEvent.click(classRow().getByRole('button', { name: 'Rezervă' }))
+    await userEvent.click(classCard().getByRole('button', { name: 'Rezervă' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ai nevoie de un abonament')
-    expect(classRow().getByRole('cell', { name: '3/5' })).toBeVisible()
-    expect(classRow().getByRole('button', { name: 'Rezervă' })).toBeEnabled()
+    expect(classCard().getByText('3/5', { exact: true })).toBeVisible()
+    expect(classCard().getByRole('button', { name: 'Rezervă' })).toBeEnabled()
     expect(server.requests.filter(request => request.path === '/clase')).toHaveLength(1)
   })
 
@@ -92,8 +92,8 @@ describe('class availability on the member routes', () => {
     ['Tablou de bord', 'Nu ai rezervări active momentan.'],
   ])('restores availability after cancellation from %s and permits rebooking', async (page, emptyMessage) => {
     await openSchedule()
-    await userEvent.click(classRow().getByRole('button', { name: 'Rezervă' }))
-    expect(await screen.findByRole('cell', { name: '2/5' })).toBeVisible()
+    await userEvent.click(classCard().getByRole('button', { name: 'Rezervă' }))
+    expect(await screen.findByText('2/5', { exact: true })).toBeVisible()
 
     await userEvent.click(screen.getByRole('link', { name: page }))
     await userEvent.click(await screen.findByRole('button', { name: 'Anulează' }))
@@ -105,11 +105,11 @@ describe('class availability on the member routes', () => {
     ]))
 
     await userEvent.click(screen.getByRole('link', { name: 'Program clase' }))
-    expect(await screen.findByRole('cell', { name: '3/5' })).toBeVisible()
-    const reserve = classRow().getByRole('button', { name: 'Rezervă' })
+    expect(await screen.findByText('3/5', { exact: true })).toBeVisible()
+    const reserve = classCard().getByRole('button', { name: 'Rezervă' })
     expect(reserve).toBeEnabled()
     await userEvent.click(reserve)
-    expect(await screen.findByRole('cell', { name: '2/5' })).toBeVisible()
-    expect(classRow().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
+    expect(await screen.findByText('2/5', { exact: true })).toBeVisible()
+    expect(classCard().getByRole('button', { name: /Rezervat/ })).toBeDisabled()
   })
 })

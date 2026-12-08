@@ -1,5 +1,7 @@
-import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
-import { useCallback, useState } from 'react'
+import { ClipboardList, Plus, Save, Trash2 } from 'lucide-react'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { OperationsHeader, OperationsSection, OperationsTable } from '../components/operations/OperationsUI'
+import { useCallback, useRef, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useFeedback } from '../hooks/useFeedback'
@@ -11,7 +13,9 @@ function TrainerPlans() {
 
   const [selectedClientId, setSelectedClientId] = useState('')
   const [tipPlan, setTipPlan] = useState('Forță')
-  const [exercitii, setExercitii] = useState([{ nume: '', serii: '', repetari: '' }])
+  const [exercitii, setExercitii] = useState([{ id: 0, nume: '', serii: '', repetari: '' }])
+  const nextExerciseId = useRef(1)
+  const [saving, setSaving] = useState(false)
   const load = useCallback(async signal => {
     const [clients, plans] = await Promise.all([api.get('/colaborari/trainer/'+account.id+'/accepted', { signal }), api.get('/plans/trainer/'+account.id, { signal })])
     return { clients: clients.data || [], plans: plans.data || [] }
@@ -20,134 +24,92 @@ function TrainerPlans() {
   const { clients, plans } = data
   const clientId = selectedClientId || clients[0]?.clientId || ''
   const handleExerciseChange = (index, field, value) => setExercitii(previous => previous.map((item, idx) => idx === index ? { ...item, [field]: value } : item))
-  const addExercise = () => setExercitii(previous => [...previous, { nume: '', serii: '', repetari: '' }])
+  const addExercise = () => {
+    const id = nextExerciseId.current++
+    setExercitii(previous => [...previous, { id, nume: '', serii: '', repetari: '' }])
+  }
   const removeExercise = index => setExercitii(previous => previous.filter((_, idx) => idx !== index))
-  const handleSubmit = async () => {
+  const handleSubmit = async event => {
+    event.preventDefault()
+    if (saving) return
     clearFeedback()
     const validExercises = exercitii.filter(ex => ex.nume.trim() && ex.serii && ex.repetari)
     if (!clientId) { showError('Selectează un client activ.'); return }
     if (!validExercises.length) { showError('Adaugă cel puțin un exercițiu valid.'); return }
+    setSaving(true)
     try {
       await api.post('/plans', { clientId: Number(clientId), tipPlan, exercitii: validExercises.map(ex => ({ nume: ex.nume, serii: Number(ex.serii), repetari: Number(ex.repetari) })) })
       showSuccess('Planul a fost creat cu succes.')
-      setExercitii([{ nume: '', serii: '', repetari: '' }])
+      setExercitii([{ id: nextExerciseId.current++, nume: '', serii: '', repetari: '' }])
       await reload()
     } catch (error) { showError(businessErrorMessage(error, 'A apărut o eroare la salvare.')) }
+    finally { setSaving(false) }
   }
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
-  if (loading) return <LoadingState />
-
-  return (
-    <>
-        <div className="page-header">
-          <h2>Planuri de antrenament</h2>
-          <p className="subtitle">Creează și gestionează planuri personalizate pentru clienți.</p>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3>Creează plan nou</h3>
-          </div>
-
+  return <div className="ops-page">
+    <OperationsHeader icon={ClipboardList} title="Planuri de antrenament" description="Prescrie exerciții și consultă planurile atribuite clienților." />
+    {loadError ? <ErrorState error={loadError} onRetry={reload} /> : loading ? <LoadingState /> : <>
+      <OperationsSection id="trainer-new-plan" title="Creează plan nou">
+        <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+        <form className="ops-form" noValidate onSubmit={handleSubmit} aria-busy={saving}>
           <div className="form-grid">
             <div className="form-group">
               <label htmlFor="trainerplans-field-1">Client</label>
-              <select id="trainerplans-field-1" value={clientId} onChange={(e) => setSelectedClientId(e.target.value)}>
+              <select id="trainerplans-field-1" value={clientId} onChange={event => setSelectedClientId(event.target.value)}>
                 <option value="">Selectează client</option>
-                {clients.map((client) => (
-                  <option key={client.clientId} value={client.clientId}>{client.clientName}</option>
-                ))}
+                {clients.map(client => <option key={client.clientId} value={client.clientId}>{client.clientName}</option>)}
               </select>
             </div>
             <div className="form-group">
               <label htmlFor="trainerplans-field-2">Tip plan</label>
-              <select id="trainerplans-field-2" value={tipPlan} onChange={(e) => setTipPlan(e.target.value)}>
-                <option>Forță</option>
-                <option>Cardio</option>
-                <option>Tonifiere</option>
-                <option>Personalizat</option>
+              <select id="trainerplans-field-2" value={tipPlan} onChange={event => setTipPlan(event.target.value)}>
+                <option>Forță</option><option>Cardio</option><option>Tonifiere</option><option>Personalizat</option>
               </select>
             </div>
           </div>
-
-          <div className="exercises-box">
-            <div style={{ fontSize: '13px', fontWeight: '500', marginBottom: '10px' }}>
-              Exerciții planificate
-            </div>
-            {exercitii.map((item, index) => (
-              <div className="exercise-row" key={index}>
-                <div className="ex-number">{index + 1}</div>
-                <input
-                  className="exercise-input"
-                  type="text"
-                  placeholder="Nume exercițiu"
-                  value={item.nume}
-                  onChange={(e) => handleExerciseChange(index, 'nume', e.target.value)}
-                />
-                <input
-                  className="exercise-input"
-                  type="number"
-                  placeholder="Serii"
-                  value={item.serii}
-                  onChange={(e) => handleExerciseChange(index, 'serii', e.target.value)}
-                />
-                <input
-                  className="exercise-input"
-                  type="number"
-                  placeholder="Repetări"
-                  value={item.repetari}
-                  onChange={(e) => handleExerciseChange(index, 'repetari', e.target.value)}
-                />
-                <button className="btn-danger-sm" onClick={() => removeExercise(index)}>✕</button>
+          <fieldset className="ops-exercises">
+            <legend>Exerciții planificate</legend>
+            {exercitii.map((item, index) => <fieldset className="ops-exercise" key={item.id}>
+              <legend>Exercițiul {index + 1}</legend>
+              <div className="form-group">
+                <label htmlFor={'exercise-name-' + item.id}>Nume exercițiu</label>
+                <input id={'exercise-name-' + item.id} value={item.nume} onChange={event => handleExerciseChange(index, 'nume', event.target.value)} />
               </div>
-            ))}
-            <button className="btn-secondary" style={{ width: '100%', marginTop: '10px' }} onClick={addExercise}>
-              + Adaugă exercițiu
+              <div className="form-group">
+                <label htmlFor={'exercise-sets-' + item.id}>Serii</label>
+                <input id={'exercise-sets-' + item.id} type="number" value={item.serii} onChange={event => handleExerciseChange(index, 'serii', event.target.value)} />
+              </div>
+              <div className="form-group">
+                <label htmlFor={'exercise-reps-' + item.id}>Repetări</label>
+                <input id={'exercise-reps-' + item.id} type="number" value={item.repetari} onChange={event => handleExerciseChange(index, 'repetari', event.target.value)} />
+              </div>
+              <button type="button" className="btn-danger-sm ops-button" disabled={saving}
+                aria-label={'Elimină exercițiul ' + (index + 1)} onClick={() => removeExercise(index)}>
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            </fieldset>)}
+            <div className="ops-actions">
+              <button type="button" className="btn-secondary ops-button" disabled={saving} onClick={addExercise}>
+                <Plus size={16} aria-hidden="true" /> Adaugă exercițiu
+              </button>
+            </div>
+          </fieldset>
+          <div className="ops-actions">
+            <button type="submit" className="btn-primary ops-button" disabled={saving}>
+              <Save size={17} aria-hidden="true" /> {saving ? 'Se salvează…' : 'Finalizează plan'}
             </button>
           </div>
-
-          <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-
-
-          <button className="btn-primary" style={{ marginTop: '4px' }} onClick={handleSubmit}>
-            Finalizează plan
-          </button>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3>Planuri create</h3>
-          </div>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Client</th>
-                <th>Tip plan</th>
-                <th>Exerciții</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {plans.map((plan) => (
-                <tr key={plan.id}>
-                  <td style={{ fontWeight: '500' }}>{plan.clientName}</td>
-                  <td>{plan.tipPlan}</td>
-                  <td>{plan.exercitiiCount} exerciții</td>
-                  <td><span className="badge badge-active">{plan.status}</span></td>
-                  <td><button className="btn-secondary">Vezi</button></td>
-                </tr>
-              ))}
-              {!plans.length && (
-                <tr>
-                  <td colSpan="5" style={{ textAlign: 'center', color: '#666' }}>Nu există planuri create încă.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </>
-  );
+        </form>
+      </OperationsSection>
+      <OperationsSection id="trainer-created-plans" title="Planuri create">
+        {plans.length ? <OperationsTable label="Planuri create" columns={['Client', 'Tip plan', 'Exerciții', 'Stare']}>
+          {plans.map(plan => <tr key={plan.id}>
+            <td className="ops-cell-title">{plan.clientName}</td><td>{plan.tipPlan}</td><td>{plan.exercitiiCount}</td>
+            <td><span className={'badge ' + (plan.status?.toLocaleUpperCase('ro') === 'ACTIV' ? 'badge-active' : 'badge-basic')}>{plan.status}</span></td>
+          </tr>)}
+        </OperationsTable> : <EmptyState>Nu există planuri create încă.</EmptyState>}
+      </OperationsSection>
+    </>}
+  </div>
 }
 
-export default TrainerPlans;
+export default TrainerPlans

@@ -1,6 +1,9 @@
+import { Activity, ArrowRight, CalendarDays, CreditCard, Dumbbell, Target, Weight } from 'lucide-react'
+import { domAnimation, LazyMotion, MotionConfig, m as Motion } from 'motion/react'
 import { Link } from 'react-router'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
-import { useCallback } from 'react'
+import { BookingCards, IconTile, MemberHeader } from '../components/member/MemberUI'
+import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useFeedback } from '../hooks/useFeedback'
@@ -13,113 +16,70 @@ const goalLabels = {
   conditie: 'Îmbunătățire condiție fizică',
 }
 
-function Dashboard() {
+const quickActions = [
+  { to: '/member/membership', label: 'Gestionează abonamentul', icon: CreditCard },
+  { to: '/member/workout', label: 'Vezi planul de antrenament', icon: Dumbbell },
+  { to: '/member/bookings', label: 'Vezi toate rezervările', icon: CalendarDays },
+]
+
+export default function Dashboard() {
   const { account: user } = useAuth()
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
+  const [pendingId, setPendingId] = useState(null)
 
   const load = useCallback(async signal => {
-    const response = await api.get('/rezervari/user/'+user.id, { signal })
-    const today = new Date(); today.setHours(0, 0, 0, 0)
+    const response = await api.get('/rezervari/user/' + user.id, { signal })
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
     return (response.data || []).filter(booking => booking.clasa && new Date(booking.clasa.dataOra) >= today)
   }, [user.id])
   const { data: upcomingBookings, loading, error: loadError, reload } = useAsyncResource(load, [])
   const handleCancel = async id => {
+    setPendingId(id)
     clearFeedback()
     try {
-      await api.delete('/rezervari/'+id)
+      await api.delete('/rezervari/' + id)
       await reload()
       showSuccess('Rezervarea a fost anulată.')
     } catch (error) { showError(businessErrorMessage(error, 'Rezervarea nu a putut fi anulată.')) }
+    finally { setPendingId(null) }
   }
-  // Funcție de formatare a datei pentru interfață
-  const MONTHS = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-  const DAY_NAMES = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă']
 
-  const formatClassDate = (dateStr) => {
-    if(!dateStr) return '—'
-    const d = new Date(dateStr)
-    return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`
-  }
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  return <div className="member-page">
+    <MemberHeader icon={Activity} title={'Bun venit, ' + (user?.nume || 'utilizator') + '!'} className="member-dashboard-hero">
+      <Link className="btn-primary member-action" to="/member/classes">Rezervă o clasă <ArrowRight size={17} aria-hidden="true" /></Link>
+    </MemberHeader>
 
-  return (
-    <>
+    <section className="member-section" aria-labelledby="member-quick-actions">
+      <h3 id="member-quick-actions">Acces rapid</h3>
+      <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user">
+        <div className="member-card-grid member-quick-grid">{quickActions.map(action =>
+          <Motion.div key={action.to} whileHover={{ y: -3 }} transition={{ duration: 0.18 }}>
+            <Link className="member-panel member-quick-link" to={action.to}>
+              <IconTile icon={action.icon} /><span>{action.label}</span><ArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </Motion.div>)}</div>
+      </MotionConfig></LazyMotion>
+    </section>
+
+    <dl className="member-card-grid member-metrics">
+      <div className="member-panel member-metric"><IconTile icon={CalendarDays} /><div>
+        <dt>Rezervări viitoare</dt><dd>{loading || loadError ? '—' : upcomingBookings.length}</dd>
+      </div></div>
+      <div className="member-panel member-metric"><IconTile icon={Target} /><div>
+        <dt>Obiectiv curent</dt><dd>{goalLabels[user.obiectiv] || user.obiectiv || 'Nesetat'}</dd>
+      </div></div>
+      <div className="member-panel member-metric"><IconTile icon={Weight} /><div>
+        <dt>Greutate actuală</dt><dd>{user.greutate > 0 ? user.greutate + ' kg' : <Link to="/member/profile">Completează profilul</Link>}</dd>
+      </div></div>
+    </dl>
+
+    <section className="member-section" aria-labelledby="member-upcoming">
+      <h3 id="member-upcoming">Rezervări viitoare</h3>
       <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-        {loading ? (
-          <LoadingState>Se încarcă datele...</LoadingState>
-        ) : (
-          <>
-            <div className="page-header">
-              <h2>Bun venit, {user?.nume || 'utilizator'}!</h2>
-              <p className="subtitle">Iată un rezumat al activității tale fitness.</p>
-            </div>
-
-            <div className="cards-grid">
-              <div className="metric-card">
-                <div className="metric-label">Rezervări viitoare</div>
-                <div className="metric-value">{upcomingBookings.length}</div>
-                <div className="metric-sub green">săptămâna aceasta</div>
-              </div>
-              <div className="metric-card">
-                <div className="metric-label">Obiectiv curent</div>
-                <div className="metric-value" style={{ fontSize: '16px', marginTop: '4px' }}>
-                  {goalLabels[user?.obiectiv] || user?.obiectiv || 'Nesetat'}
-                </div>
-              </div>
-              <div className="metric-card">
-                <div className="metric-label">Greutate actuală</div>
-                <div className="metric-value">
-                  {user?.greutate > 0 ? `${user.greutate} kg` : 'Completă profilul'}
-                </div>
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="card-header">
-                <h3>Rezervările tale recente</h3>
-                <Link className="btn-secondary" to="/member/classes">
-                  Vezi tot programul
-                </Link>
-              </div>
-
-              {upcomingBookings.length === 0 ? (
-                <EmptyState>
-                  <p>Nu ai rezervări active momentan.</p>
-                  <Link className="btn-primary" to="/member/classes">
-                    Rezervă o clasă
-                  </Link>
-                </EmptyState>
-              ) : (
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Clasă</th>
-                      <th>Data</th>
-                      <th>Oră</th>
-                      <th>Acțiuni</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {upcomingBookings.map(b => (
-                      <tr key={b.id}>
-                        <td><strong>{b.clasa?.tip || 'Clasă'}</strong></td>
-                        <td>{formatClassDate(b.clasa?.dataOra)}</td>
-                        <td>{b.clasa?.dataOra ? new Date(b.clasa.dataOra).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                        <td>
-                          <button className="btn-danger-sm" onClick={() => handleCancel(b.id)}>
-                            Anulează
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </>
-        )}
-      </>
-  )
+      {loadError ? <ErrorState error={loadError} onRetry={reload} /> : loading ? <LoadingState /> : upcomingBookings.length
+        ? <BookingCards bookings={upcomingBookings} onCancel={handleCancel} pendingId={pendingId} />
+        : <div className="member-panel member-empty"><EmptyState>Nu ai rezervări active momentan.</EmptyState></div>}
+    </section>
+  </div>
 }
-
-export default Dashboard

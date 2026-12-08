@@ -21,11 +21,12 @@ export function InlineAlert({ children, tone = 'error', onDismiss }) {
   )
 }
 
-export function ErrorState({ error, message, onRetry }) {
+export function ErrorState({ error, message, onRetry, action }) {
   const text = message || businessErrorMessage(error, 'Datele nu au putut fi încărcate. Verifică conexiunea și reîncearcă.')
   return (
     <div className="feedback feedback-error" role="alert">
       <p>{text}</p>
+      {action}
       {onRetry && <button type="button" className="btn-secondary" onClick={onRetry}>Reîncearcă</button>}
     </div>
   )

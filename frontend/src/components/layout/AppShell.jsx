@@ -64,7 +64,8 @@ function Workspace({ role, notice, dismissNotice }) {
     if (previousPath.current !== pathname) {
       previousPath.current = pathname
       dialog.current?.close()
-      main.current?.focus()
+      main.current?.focus({ preventScroll: true })
+      main.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
     }
 
     // Animate the existing outlet so URL updates never remount a page or restart its subscriptions.

@@ -48,7 +48,7 @@ describe('hosted membership Checkout', () => {
     renewed = true
     await act(async () => stream.dispatchEvent(new Event('membership-changed')))
     expect(await screen.findByRole('heading', { name: plan.denumire })).toBeVisible()
-    expect(within(screen.getByRole('table')).getAllByText(plan.denumire)).toHaveLength(2)
+    expect(within(screen.getByRole('region', { name: 'Istoric abonamente' })).getAllByText(plan.denumire)).toHaveLength(2)
     expect(starts()).toHaveLength(0)
   })
 
@@ -149,6 +149,7 @@ describe('hosted membership Checkout', () => {
     expect(screen.queryByRole('radio', { name: /Local only/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Plătește acum' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('radio', { name: 'Selectează FitCore fixture' }))
+    expect(starts()).toHaveLength(0)
     const card = screen.getByRole('heading', { name: 'FitCore fixture' }).closest('.plan-card')
     const pay = within(card).getByRole('button', { name: 'Plătește acum' })
     await userEvent.dblClick(pay)

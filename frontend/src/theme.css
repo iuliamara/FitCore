@@ -14,6 +14,7 @@
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --motion-fast: 160ms;
   --motion-panel: 260ms;
+  --header-height: 4.25rem;
   --lime: #b6ff00;
 
   color-scheme: dark;
@@ -102,10 +103,13 @@
 
 .app-layout {
   --rail-width: 16.25rem;
-  --header-height: 4.25rem;
   --shell-gutter: clamp(1rem, 3.2vw, 3rem);
   --rail-accent: var(--accent);
   --rail-accent-text: var(--accent-contrast);
+}
+
+@media (max-width: 760px) {
+  :root { --header-height: 4rem; }
 }
 
 .app-layout[data-theme="ADMIN"] {

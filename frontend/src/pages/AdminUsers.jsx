@@ -1,70 +1,20 @@
-function AdminUsers() {
-  return (
-    <>
-        <div className="page-header">
-          <h2>Management utilizatori</h2>
-          <p className="subtitle">Gestionează conturile clienților și antrenorilor.</p>
-        </div>
+import { Search, UsersRound } from 'lucide-react'
+import { OperationsHeader, OperationsSection } from '../components/operations/OperationsUI'
 
-        <div className="card">
-          <div className="card-header">
-            <h3>Toți utilizatorii</h3>
-            <input type="text" placeholder="Caută utilizator..." style={{ width: '200px' }} />
-          </div>
-          <div className="sub-tabs-simple">
-            <button className="sub-tab-btn active-tab">Clienți</button>
-            <button className="sub-tab-btn">Antrenori</button>
-          </div>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Nume</th>
-                <th>Email</th>
-                <th>Abonament</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { initials: 'AM', name: 'Alexandru M.', email: 'alex.m@email.com', sub: 'VIP', active: true },
-                { initials: 'LT', name: 'Laura T.', email: 'laura.t@email.com', sub: 'Full', active: true },
-                { initials: 'GP', name: 'George P.', email: 'george.p@email.com', sub: 'Basic', active: true },
-                { initials: 'IR', name: 'Ioana R.', email: 'ioana.r@email.com', sub: '—', active: false },
-                { initials: 'MP', name: 'Mihai P.', email: 'mihai.p@email.com', sub: 'VIP', active: true },
-              ].map(u => (
-                <tr key={u.name}>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div className="trainer-avatar" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                        {u.initials}
-                      </div>
-                      {u.name}
-                    </div>
-                  </td>
-                  <td style={{ fontSize: '13px', color: '#888' }}>{u.email}</td>
-                  <td>
-                    <span className={`badge ${u.sub === 'VIP' ? 'badge-vip' : u.sub === 'Full' ? 'badge-full' : 'badge-basic'}`}>
-                      {u.sub}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`badge ${u.active ? 'badge-active' : 'badge-expired'}`}>
-                      {u.active ? 'Activ' : 'Suspendat'}
-                    </span>
-                  </td>
-                  <td>
-                    <button className="btn-secondary" style={{ marginRight: '6px' }}>Editează</button>
-                    <button className="btn-danger-sm">Suspendă</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+export default function AdminUsers() {
+  return <div className="ops-page">
+    <OperationsHeader icon={UsersRound} title="Management utilizatori" description="Interfață demonstrativă pentru administrarea conturilor." />
+    <OperationsSection id="admin-users-list" title="Conturi de clienți și antrenori">
+      <div className="ops-form">
+        <div className="form-group">
+          <label htmlFor="admin-user-search">Caută utilizator</label>
+          <input id="admin-user-search" type="search" disabled />
         </div>
-
-      </>
-  )
+        <div className="ops-actions">
+          <button type="button" className="btn-secondary ops-button" disabled><Search size={16} aria-hidden="true" /> Caută</button>
+        </div>
+      </div>
+      <p className="ops-muted">Căutarea, editarea și suspendarea conturilor sunt indisponibile în această demonstrație.</p>
+    </OperationsSection>
+  </div>
 }
-
-export default AdminUsers
