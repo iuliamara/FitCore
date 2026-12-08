@@ -8,23 +8,31 @@ import java.nio.file.*;
 import java.util.*;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataAccessException;
 import org.sqlite.SQLiteDataSource;
 import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 class MembershipMigrationTest {
     @TempDir Path temporary;
     SQLiteDataSource source;
     JdbcTemplate jdbc;
     Flyway migration() {
+        return migrationConfig().load();
+    }
+    FluentConfiguration migrationConfig() {
         return Flyway.configure().dataSource(source).locations("classpath:db/migration")
                 .javaMigrations(new V2__secure_passwords(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10)),
                         new V3__membership_terms(), new V6__stripe_initial_fulfillment())
-                .placeholders(Map.of("fitcore_environment","demo")).cleanDisabled(true).load();
+                .placeholders(Map.of("fitcore_environment","demo")).cleanDisabled(true);
     }
     void legacy() {
         SQLiteConfig config=new SQLiteConfig(); config.enforceForeignKeys(true);
@@ -40,6 +48,69 @@ class MembershipMigrationTest {
     void offer(long id,String name,String price) {
         jdbc.update("INSERT INTO tipuri_abonament(id,denumire,pret,durata_zile,beneficii,este_activ) VALUES (?,?,?,30,'Legacy description',1)",id,name,new java.math.BigDecimal(price));
     }
+
+    @Test
+    void v10PreservesBookingAndCoachingHistoryAndEnforcesUniqueness() {
+        bookingCoachingV9Fixture();
+        migration().migrate();
+
+        assertEquals(1, count(jdbc, "rezervari"));
+        assertEquals("arhivat", jdbc.queryForObject("SELECT status FROM rezervari WHERE id = 100", String.class));
+        assertEquals(List.of("accepted", "pending"), jdbc.queryForList("SELECT status FROM colaborari ORDER BY id", String.class));
+        assertEquals(2, integrityIndexes());
+        assertUniqueConstraint("rezervari.client_id, rezervari.clasa_id",
+                () -> jdbc.update("INSERT INTO rezervari VALUES (101, 10, 30, 'activ')"));
+        assertUniqueConstraint("colaborari.client_id",
+                () -> jdbc.update("UPDATE colaborari SET status = 'accepted' WHERE id = 201"));
+    }
+
+    private static void assertUniqueConstraint(String columns, Executable operation) {
+        var failure = assertThrows(DataAccessException.class, operation);
+        var sqlite = assertInstanceOf(SQLiteException.class, failure.getMostSpecificCause());
+        assertEquals(SQLiteErrorCode.SQLITE_CONSTRAINT_UNIQUE, sqlite.getResultCode());
+        assertTrue(sqlite.getMessage().contains(columns), sqlite::getMessage);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void v10RejectsLegacyConflictsWithoutRewritingHistoryOrLeavingAnIndex(boolean duplicateBooking) {
+        bookingCoachingV9Fixture();
+        if (duplicateBooking) jdbc.update("INSERT INTO rezervari VALUES (101, 10, 30, 'activ')");
+        else jdbc.update("UPDATE colaborari SET status = 'accepted' WHERE id = 201");
+        var bookings = jdbc.queryForList("SELECT * FROM rezervari ORDER BY id");
+        var coaching = jdbc.queryForList("SELECT * FROM colaborari ORDER BY id");
+
+        var failure = assertThrows(FlywayException.class, () -> migration().migrate());
+        assertTrue(causes(failure).contains(duplicateBooking ? "rezervari.client_id" : "colaborari.client_id"));
+        assertEquals(bookings, jdbc.queryForList("SELECT * FROM rezervari ORDER BY id"));
+        assertEquals(coaching, jdbc.queryForList("SELECT * FROM colaborari ORDER BY id"));
+        assertEquals(0, integrityIndexes());
+        assertEquals("9", migration().info().current().getVersion().getVersion());
+    }
+
+    private void bookingCoachingV9Fixture() {
+        legacy();
+        migrationConfig().target("9").load().migrate();
+        jdbc.update("""
+                INSERT INTO users(id,nume,email,parola,rol,password_encoding) VALUES
+                (20,'Trainer One','trainer-one@example.test',?,'ANTRENOR','BCRYPT'),
+                (21,'Trainer Two','trainer-two@example.test',?,'ANTRENOR','BCRYPT')
+                """, ENCODED_PASSWORD, ENCODED_PASSWORD);
+        jdbc.update("INSERT INTO antrenori(id) VALUES (20),(21)");
+        jdbc.update("INSERT INTO clase_grup VALUES (30,20,'Yoga','2031-04-04 10:00:00',3,2)");
+        jdbc.update("INSERT INTO rezervari VALUES (100,10,30,'arhivat')");
+        jdbc.update("""
+                INSERT INTO colaborari VALUES (200,10,20,'accepted','2031-04-04 10:00:00'),
+                (201,10,21,'pending','2031-04-05 10:00:00')
+                """);
+    }
+
+    private int integrityIndexes() {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM sqlite_master WHERE type = 'index'
+                AND name IN ('uq_reservations_client_class', 'uq_coaching_one_accepted_per_client')
+                """, Integer.class);
+    }
     @ParameterizedTest @CsvSource({"19.99,1999","19.995,2000","0.29,29","0.005,1","0,0","1234.56,123456"})
     void deterministicDecimalConversion(String amount,long bani) { assertEquals(bani,Money.legacyRonToBani(amount)); }
 
@@ -50,7 +121,7 @@ class MembershipMigrationTest {
         jdbc.update("UPDATE sqlite_sequence SET seq=70 WHERE name='tipuri_abonament'");
         jdbc.update("UPDATE sqlite_sequence SET seq=80 WHERE name='abonamente_clienti'");
         var identities=jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users");
-        assertEquals(7,migration().migrate().migrationsExecuted);
+        assertEquals(8,migration().migrate().migrationsExecuted);
         assertEquals(0,migration().migrate().migrationsExecuted);
         assertEquals(identities,jdbc.queryForList("SELECT id,nume,email,parola,rol FROM users"));
         assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM tipuri_abonament",Integer.class));
@@ -99,7 +170,7 @@ class MembershipMigrationTest {
                        return_origin,created_at,state,stripe_session_id FROM stripe_checkout_attempts
                 """;
         var attempts = jdbc.queryForList(oldAttemptColumns);
-        assertEquals(4, migration().migrate().migrationsExecuted);
+        assertEquals(5, migration().migrate().migrationsExecuted);
         assertEquals(periods, jdbc.queryForList("SELECT * FROM abonamente_clienti ORDER BY id"));
         assertEquals(entitlements, jdbc.queryForList("SELECT * FROM membership_entitlements ORDER BY membership_id,code"));
         assertEquals(attempts, jdbc.queryForList(oldAttemptColumns));

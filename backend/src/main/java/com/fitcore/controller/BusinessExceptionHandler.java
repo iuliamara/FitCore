@@ -46,7 +46,7 @@ public class BusinessExceptionHandler {
     @ExceptionHandler(TargetNotFoundException.class)
     ResponseEntity<?> notFound() { return error(404, "NOT_FOUND"); }
     @ExceptionHandler(BusinessRuleException.class)
-    ResponseEntity<?> business(BusinessRuleException failure) { return error(400, failure.getMessage()); }
+    ResponseEntity<?> business(BusinessRuleException failure) { return error(failure.status(), failure.getMessage()); }
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<?> conflict() { return error(409, "RESOURCE_CONFLICT"); }
     @ExceptionHandler(DataAccessException.class)

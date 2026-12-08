@@ -10,6 +10,7 @@ import com.fitcore.repository.ColaborareRepository;
 import com.fitcore.repository.ClientRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -72,33 +73,27 @@ public class ColaborareService {
         return colaborareRepository.findByTrainerIdAndStatus(trainerId, "accepted");
     }
 
+    @Transactional
     public void acceptRequest(Long colaborareId) {
-        access.requireRole("ANTRENOR");
-        Colaborare colaborare = colaborareRepository.findById(colaborareId)
-                .orElseThrow(ResourceAccess::denied);
-        access.requireOwn("ANTRENOR", colaborare.getTrainer().getId());
+        Colaborare colaborare = ownedForMutation(colaborareId);
+        if ("accepted".equals(colaborare.getStatus())) return;
+        if (!"pending".equals(colaborare.getStatus())) throw new BusinessRuleException("RESOURCE_CONFLICT", 409);
 
-        // Anulam toate colaborările anterioare ale clientului (pending sau accepted)
-        List<Colaborare> existingColaborari = colaborareRepository.findByClientIdAndStatusIn(colaborare.getClient().getId(), asList("pending", "accepted"));
-        for (Colaborare collab : existingColaborari) {
-            if (!collab.getId().equals(colaborareId)) {
-                collab.setStatus("rejected");
-                colaborareRepository.save(collab);
-            }
-        }
-
+        colaborareRepository.rejectCompetingRequests(colaborare.getClient().getId(), colaborareId);
         colaborare.setStatus("accepted");
-        colaborareRepository.save(colaborare);
     }
 
+    @Transactional
     public void rejectRequest(Long colaborareId) {
-        access.requireRole("ANTRENOR");
-        Colaborare colaborare = colaborareRepository.findById(colaborareId)
-                .orElseThrow(ResourceAccess::denied);
-        access.requireOwn("ANTRENOR", colaborare.getTrainer().getId());
-        colaborare.setStatus("rejected");
-        colaborareRepository.save(colaborare);
+        ownedForMutation(colaborareId).setStatus("rejected");
     }
+
+    private Colaborare ownedForMutation(Long id) {
+        Long trainer = access.requireRole("ANTRENOR");
+        if (colaborareRepository.lockOwnedForMutation(id, trainer) == 0) throw ResourceAccess.denied();
+        return colaborareRepository.findById(id).orElseThrow(ResourceAccess::denied);
+    }
+
     public List<Long> getPendingAndAcceptedTrainerIds(Long clientId) {
         access.requireOwn("CLIENT", clientId);
         List<Colaborare> colaborari = colaborareRepository.findByClientIdAndStatusIn(clientId, asList("pending", "accepted"));
