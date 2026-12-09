@@ -427,6 +427,74 @@ delivery and retries for a deployed environment.
 docker compose --env-file .env.docker --profile stripe-webhooks stop stripe-cli
 ~~~
 
+## Recover and reconcile Stripe billing
+
+Work in the configured Stripe sandbox. Verify the Stripe account and FitCore
+environment agree before retrying anything. Record the UTC time, FitCore error
+code, and relevant event, Checkout attempt, session, invoice, or offer operation
+IDs. Keep raw payloads, hosted Checkout URLs, and credentials out of support
+notes. Inspect the local ledger with read-only queries or use a consistent
+[database backup](#sqlite-persistence-and-backups) for investigation.
+
+### Failed or missing webhook delivery
+
+1. In Stripe, inspect delivery to the intended endpoint and record its event ID.
+   For an invalid signature or an unavailable endpoint, correct the signing
+   configuration or routing first. For an evidence or ownership conflict,
+   compare the Checkout attempt or original subscription with the actual
+   Stripe session and paid invoice. Check the account, Price, RON amount,
+   captured payment, and service period.
+2. Resend the original event from Stripe's event delivery screen once the cause
+   is resolved. If a renewal is waiting for initial fulfillment, recover
+   `checkout.session.completed` first, then resend the original `invoice.paid`.
+   A local CLI listener forwards events while connected. Use a configured
+   sandbox webhook endpoint for Stripe-managed replay.
+3. Verify both the delivery and the local outcome. A `204` alone also covers
+   events unrelated to FitCore. For a relevant initial payment, confirm one
+   row in `stripe_initial_fulfillments` and one matching purchased period. For
+   a renewal, confirm one row in `stripe_renewal_fulfillments` for the invoice
+   and compare the period in membership history. Check an open owner tab or
+   refresh the page if its event stream was disconnected.
+
+See [Stripe webhook retries and manual resends](https://docs.stripe.com/webhooks#manual-retries).
+
+### Checkout attempt that remains open or unverified
+
+Use the member's **Abonament** page for retries and cancellation. The checkout
+status endpoint is member-scoped and reports local fulfillment state.
+
+| State or error | Recovery |
+| --- | --- |
+| `CREATING` or `CHECKOUT_RETRY_ORIGINAL` | Retry the same offer from the same member account within FitCore's 23-hour retry window. FitCore reuses the saved attempt and its Stripe idempotency key. |
+| `OPEN` or `CHECKOUT_ALREADY_OPEN` | Resume the same offer, or choose **Închide sesiunea Checkout** if the member wants to abandon it. FitCore closes the local attempt after Stripe confirms expiry. |
+| `PENDING` or `CHECKOUT_PENDING_VERIFICATION` | Check the Stripe session and original signed event. Use the webhook procedure above, then confirm **Abonament** shows the purchased period. |
+| `CHECKOUT_REVIEW_REQUIRED` | Escalate for manual reconciliation. Compare account IDs and search Stripe for the session ID or the saved attempt ID in `client_reference_id` and `fitcore_checkout_attempt` metadata. An unresolved attempt stays blocked until it can be safely reconciled. |
+
+### Stripe succeeded before the offer operation finished locally
+
+1. Inspect `stripe_offer_provisioning` for a `PENDING` creation or provisioning
+   operation. Inspect `stripe_offer_changes` for an edit, archive, or reactivation
+   with a null `resulting_price_id`. Record the original operation ID, account,
+   requested terms, and previous Price where applicable.
+2. In the same Stripe sandbox, compare the Product, default Price and Price
+   activity against the saved operation. FitCore tags newly created Products
+   and Prices with `fitcore_operation` metadata. For an edit, a
+   replacement Price may exist and the previous Price may already be retired.
+3. Within FitCore's 23-hour retry window, retry the same operation with the
+   original parameters and `Idempotency-Key`. For catalogue actions performed
+   in the app, retry from the original browser tab with identical terms and
+   leave browser storage intact so the app can reuse the key. To provision an
+   existing offer, repeat the same provision action
+   for that offer ID so FitCore can recover its saved operation. Confirm the
+   final local mapping, catalogue status, and Stripe Product and Price.
+4. On `OFFER_PROVISIONING_REVIEW` or an account or terms mismatch, pause and
+   escalate with the captured IDs. The app has no administrative override for
+   aged or ambiguous operations. Preserve the existing attempts, Stripe
+   mappings, and payment evidence for review.
+
+FitCore's review cutoff is shorter than Stripe's minimum idempotency key
+retention. See [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests).
+
 ## Daily workflow
 
 ~~~powershell

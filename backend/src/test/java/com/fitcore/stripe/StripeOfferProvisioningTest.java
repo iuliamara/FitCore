@@ -101,6 +101,17 @@ class StripeOfferProvisioningTest {
     }
 
     @Test
+    void missingOffersKeepTheNotFoundContract() throws Exception {
+        var admin = login("admin@example.test");
+        long missing = 999999;
+        provisionExisting(admin, missing).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+        editOffer(admin, missing, UUID.randomUUID().toString(), TERMS).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+        verify(stripe, never()).provision(any(), anyString());
+    }
+
+    @Test
     void publishesOneOfferAndMappingOnReplay() throws Exception {
         var admin = login("admin@example.test");
         String operation = UUID.randomUUID().toString();

@@ -1,6 +1,6 @@
 package com.fitcore.security;
 
-import com.fitcore.stripe.StripeWebhookController;
+import com.fitcore.web.BillingRoutes;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -42,7 +42,7 @@ public class SecurityConfiguration {
     }
     @Bean SecurityFilterChain filterChain(HttpSecurity http, HttpSessionCsrfTokenRepository csrf,
             HttpSessionSecurityContextRepository contexts) throws Exception {
-        var stripeWebhook = new AntPathRequestMatcher(StripeWebhookController.PATH, "POST");
+        var stripeWebhook = new AntPathRequestMatcher(BillingRoutes.STRIPE_WEBHOOK, "POST");
         http.csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers(stripeWebhook))
             .securityContext(c -> c.securityContextRepository(contexts).requireExplicitSave(true))
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))

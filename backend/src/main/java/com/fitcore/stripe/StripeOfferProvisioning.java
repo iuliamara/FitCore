@@ -7,7 +7,6 @@ import com.fitcore.membership.MembershipException;
 import com.fitcore.membership.MembershipCatalogueEvents;
 import com.fitcore.model.TipAbonament;
 import com.fitcore.repository.TipAbonamentRepository;
-import com.fitcore.service.TargetNotFoundException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
@@ -75,7 +74,7 @@ public class StripeOfferProvisioning {
             // Serialize reservation with other requests and catalogue edits before reading the terms.
             lockOffer(offerId);
             if (pendingChange(offerId) != null) throw new MembershipException(409, "OFFER_UPDATE_PENDING");
-            var offer = offers.findById(offerId).orElseThrow(TargetNotFoundException::new);
+            var offer = offers.findById(offerId).orElseThrow(StripeOfferProvisioning::missingOffer);
             var operationId = jdbc.queryForList("""
                     SELECT operation_id FROM stripe_offer_provisioning
                     WHERE offer_id=? OR operation_id GLOB ?
@@ -115,7 +114,8 @@ public class StripeOfferProvisioning {
                 int pending = jdbc.update("UPDATE stripe_offer_provisioning SET state='PENDING' WHERE operation_id=? AND state='PENDING'", operationId);
                 if (pending == 0) return readyOffer(find(operationId).offerId());
                 boolean existing = offer.getId() != null;
-                var saved = existing ? offers.findById(offer.getId()).orElseThrow(TargetNotFoundException::new)
+                var saved = existing ? offers.findById(offer.getId())
+                        .orElseThrow(() -> new MembershipException(503, "OFFER_PROVISIONING_SAVE_FAILED"))
                         : offers.saveAndFlush(offer);
                 if (existing && (!saved.disponibil() || !operation.terms().equals(terms(saved)))) {
                     throw new MembershipException(409, "OFFER_OPERATION_CONFLICT");
@@ -150,7 +150,7 @@ public class StripeOfferProvisioning {
         try {
             return transactions.execute(status -> {
                 lockOffer(offerId);
-                var offer = offers.findById(offerId).orElseThrow(TargetNotFoundException::new);
+                var offer = offers.findById(offerId).orElseThrow(StripeOfferProvisioning::missingOffer);
                 if (findChange(operation.id()).resultingPrice() == null) {
                     modify.accept(offer);
                     offers.saveAndFlush(offer);
@@ -168,7 +168,7 @@ public class StripeOfferProvisioning {
     private Prepared prepareUpdate(long offerId, String requestId, Boolean availability, Consumer<TipAbonament> modify,
             StripeOfferClient client) {
         lockOffer(offerId);
-        var offer = offers.findById(offerId).orElseThrow(TargetNotFoundException::new);
+        var offer = offers.findById(offerId).orElseThrow(StripeOfferProvisioning::missingOffer);
         var mapped = jdbc.query("""
                 SELECT stripe_account_id,stripe_product_id,stripe_price_id FROM stripe_offer_provisioning WHERE offer_id=?
                 """, (row, index) -> new CatalogueMapping(row.getString(1), row.getString(2), row.getString(3)),
@@ -243,8 +243,10 @@ public class StripeOfferProvisioning {
 
     private void lockOffer(long offerId) {
         // SQLite serializes this reservation with Checkout and other catalogue writes.
-        if (jdbc.update("UPDATE tipuri_abonament SET id=id WHERE id=?", offerId) == 0) throw new TargetNotFoundException();
+        if (jdbc.update("UPDATE tipuri_abonament SET id=id WHERE id=?", offerId) == 0) throw missingOffer();
     }
+
+    private static MembershipException missingOffer() { return new MembershipException(404, "NOT_FOUND"); }
 
     private Change pendingChange(long offerId) {
         return readChange("offer_id=? AND resulting_price_id IS NULL", offerId);

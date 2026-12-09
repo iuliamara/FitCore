@@ -1,6 +1,5 @@
 package com.fitcore.membership;
 
-import com.fitcore.security.ResourceAccess;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.time.Duration;
@@ -9,21 +8,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Component
 public class MembershipCatalogueEvents {
     private final Set<Subscriber> subscribers = ConcurrentHashMap.newKeySet();
-    private final ResourceAccess access;
-
-    public MembershipCatalogueEvents(ResourceAccess access) { this.access = access; }
 
     public record Changed() {}
     public record MembershipChanged(long member) {}
 
-    public SseEmitter subscribe(HttpSession session) {
+    public SseEmitter subscribe(HttpSession session, Long member) {
         var emitter = new SseEmitter(Duration.ofMinutes(5).toMillis());
-        var subscriber = new Subscriber(emitter, access.hasRole("CLIENT") ? access.currentId() : null, session);
+        var subscriber = new Subscriber(emitter, member, session);
         subscribers.add(subscriber);
         emitter.onCompletion(() -> subscribers.remove(subscriber));
         emitter.onTimeout(() -> { subscribers.remove(subscriber); emitter.complete(); });
@@ -39,7 +36,7 @@ public class MembershipCatalogueEvents {
         }
     }
 
-    @TransactionalEventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void membershipChanged(MembershipChanged event) {
         for (var subscriber : subscribers) {
             if (subscriber.member() != null && subscriber.member() == event.member()) {

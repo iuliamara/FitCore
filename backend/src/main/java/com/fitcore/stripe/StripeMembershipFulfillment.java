@@ -220,6 +220,7 @@ class StripeMembershipFulfillment {
                 """, attempt.id(), id, eventId, payment.customer(), payment.subscription(), payment.invoice(),
                 payment.invoicePayment(), payment.intent(), payment.charge(), payment.amount(), payment.paidAt());
         jdbc.update("UPDATE stripe_checkout_attempts SET state='COMPLETE',stripe_session_id=? WHERE id=?", sessionId, attempt.id());
+        events.publishEvent(new MembershipCatalogueEvents.MembershipChanged(attempt.member()));
     }
 
     private void lockAttempt(String attempt) {

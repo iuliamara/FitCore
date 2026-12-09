@@ -1,6 +1,7 @@
 package com.fitcore.stripe;
 
 import com.fitcore.membership.MembershipException;
+import com.fitcore.web.BillingRoutes;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import org.springframework.http.ResponseEntity;
@@ -10,13 +11,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class StripeWebhookController {
-    public static final String PATH = "/api/billing/webhooks/stripe";
     private static final int MAX_BYTES = 256 * 1024;
     private final StripeMembershipFulfillment fulfillment;
 
     StripeWebhookController(StripeMembershipFulfillment fulfillment) { this.fulfillment = fulfillment; }
 
-    @PostMapping(PATH)
+    @PostMapping(BillingRoutes.STRIPE_WEBHOOK)
     public ResponseEntity<Void> receive(HttpServletRequest request, @RequestHeader(value = "Stripe-Signature", required = false) String signature)
             throws IOException {
         if (signature == null) throw new MembershipException(400, "STRIPE_WEBHOOK_INVALID_SIGNATURE");

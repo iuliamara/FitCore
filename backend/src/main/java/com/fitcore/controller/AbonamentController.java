@@ -2,6 +2,7 @@ package com.fitcore.controller;
 
 import com.fitcore.dto.business.*;
 import com.fitcore.membership.MembershipCatalogueEvents;
+import com.fitcore.security.ResourceAccess;
 import com.fitcore.service.AbonamentService;
 import jakarta.servlet.http.HttpSession;
 import java.util.List;
@@ -17,16 +18,19 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class AbonamentController {
     private final AbonamentService service;
     private final MembershipCatalogueEvents catalogueEvents;
-    public AbonamentController(AbonamentService service, MembershipCatalogueEvents catalogueEvents) {
+    private final ResourceAccess access;
+    public AbonamentController(AbonamentService service, MembershipCatalogueEvents catalogueEvents, ResourceAccess access) {
         this.service = service;
         this.catalogueEvents = catalogueEvents;
+        this.access = access;
     }
     @GetMapping("/tipuri")
     public List<OfferResponse> getTipuri() { return service.getAllTipuri(); }
     @GetMapping(value = "/tipuri/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> catalogueEvents(HttpSession session) {
+        Long member = access.hasRole("CLIENT") ? access.currentId() : null;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
-                .body(catalogueEvents.subscribe(session));
+                .body(catalogueEvents.subscribe(session, member));
     }
     @GetMapping("/client/{clientId}/activ")
     public ResponseEntity<MembershipResponse> getAbonamentActiv(@PathVariable Long clientId) {
