@@ -37,11 +37,11 @@ for the settings and an isolated verification command.
 | Node.js | 24.21.0 or later in the 24.x line | 24.21.0 |
 | npm | 11.21.0 or later in the 11.x line | 11.21.0 |
 
-The backend retains Spring Boot 3.2.5 and the existing application dependencies.
-Its Gradle toolchain selects Java 21; production compilation uses --release 21.
-Gradle 8.14 supports Java 21 and is in Spring Boot 3.2.5's supported Gradle 8.x
-line. See the [Gradle compatibility matrix](https://docs.gradle.org/current/userguide/compatibility.html)
-and [Spring Boot 3.2.5 requirements](https://docs.spring.io/spring-boot/docs/3.2.5/reference/html/getting-started.html#getting-started.system-requirements).
+The backend uses Spring Boot 4.1.3 and embedded Tomcat 11.0.30. The Gradle toolchain
+selects Java 21, and production compilation uses `--release 21`. Gradle 8.14
+supports Java 21 and meets Spring Boot 4.1's minimum Gradle 8.x requirement.
+See the [Gradle compatibility matrix](https://docs.gradle.org/current/userguide/compatibility.html)
+and [Spring Boot 4.1 requirements](https://docs.spring.io/spring-boot/4.1/system-requirements.html).
 
 Set JAVA_HOME to your JDK 21 installation. The wrapper checks JAVA_HOME before
 PATH; an Oracle Java shim earlier on PATH may otherwise select a different JDK.

@@ -57,10 +57,10 @@ Spring SQL initialization is disabled so schema.sql/data.sql cannot silently run
 
 ## Schema and migrations
 
-Spring Boot 3.2.5 manages Flyway Core 9.22.3, whose JAR includes SQLite support.
-The existing Xerial JDBC 3.45.2.0 and Hibernate SQLite dialect 6.4.4.Final are kept.
-No Flyway Gradle plugin, external database service or additional test framework is
-needed. Sources: [Boot dependency versions](https://docs.spring.io/spring-boot/docs/3.2.5/reference/html/dependency-versions.html)
+Spring Boot 4.1.3 manages Flyway Core 12.4.0, Xerial SQLite JDBC 3.53.4.0, and
+Hibernate ORM and its SQLite community dialect at 7.4.15.Final. The Flyway starter
+runs migrations at application startup using the SQLite support in Flyway Core.
+See [Boot dependency versions](https://docs.spring.io/spring-boot/4.1/appendix/dependency-versions/coordinates.html)
 and [Flyway SQLite reference](https://documentation.red-gate.com/flyway/reference/database-driver-reference/sqlite).
 
 Production migrations live in backend/src/main/resources/db/migration/.

@@ -8,7 +8,7 @@ issuance, browser token storage or token revocation machinery.
 
 ## Implementation and credentials
 
-Spring Boot 3.2.5 manages the added security, validation and security-test
+Spring Boot 4.1.3 manages the security, validation and security-test
 dependencies. SecurityConfiguration enumerates methods and paths, disables unused
 form/basic login, retains CSRF and security response headers, and denies every
 unmatched request. ResourceAccess enforces role and ownership checks inside business services
@@ -387,9 +387,8 @@ future deployment work, not new Task 03 product features.
 
 References: Spring's [password storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html),
 [CSRF lifecycle](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html),
-and [session authentication persistence](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html).
-The implementation uses the APIs available in Boot 3.2.5's managed Security 6.2
-line and is integration-tested against those actual resolved dependencies.
+and [session authentication persistence](https://docs.spring.io/spring-security/reference/7.1/servlet/authentication/session-management.html).
+The backend integration tests exercise the resolved Spring Security 7.1 dependencies.
 
 ## Current membership boundary (Task 06)
 

@@ -19,9 +19,9 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,7 +49,7 @@ class AuthorizationContractTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired ApplicationContext beans;
-    @SpyBean PlanAntrenamentRepository planRepository;
+    @MockitoSpyBean PlanAntrenamentRepository planRepository;
     private static Path temporary() {
         try { return Files.createTempDirectory("fitcore-authorization-"); }
         catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
