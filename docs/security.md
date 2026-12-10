@@ -345,7 +345,7 @@ was implemented.
 
 ## Run and verify
 
-Use the existing JDK 21, pinned Gradle 8.14 wrapper, Node 24.21.0/npm 11.21.0.
+Use JDK 21, the pinned Gradle 8.14.8 wrapper, and Node 24.21.0/npm 11.21.0.
 From the project root:
 
 ~~~powershell

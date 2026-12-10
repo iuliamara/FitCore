@@ -33,12 +33,12 @@ for the settings and an isolated verification command.
 | Tool | Project requirement | Verified local version |
 | --- | --- | --- |
 | JDK | Java 21, including javac | Microsoft OpenJDK 21.0.9+10 LTS |
-| Gradle | 8.14, automatically supplied by the backend wrapper | 8.14 |
+| Gradle | 8.14.8, automatically supplied by the backend wrapper | 8.14.8 |
 | Node.js | 24.21.0 or later in the 24.x line | 24.21.0 |
 | npm | 11.21.0 or later in the 11.x line | 11.21.0 |
 
 The backend uses Spring Boot 4.1.3 and embedded Tomcat 11.0.30. The Gradle toolchain
-selects Java 21, and production compilation uses `--release 21`. Gradle 8.14
+selects Java 21, and production compilation uses `--release 21`. Gradle 8.14.8
 supports Java 21 and meets Spring Boot 4.1's minimum Gradle 8.x requirement.
 See the [Gradle compatibility matrix](https://docs.gradle.org/current/userguide/compatibility.html)
 and [Spring Boot 4.1 requirements](https://docs.spring.io/spring-boot/4.1/system-requirements.html).
@@ -124,11 +124,12 @@ A fresh clone must include all four wrapper files:
 - backend/gradle/wrapper/gradle-wrapper.jar
 - backend/gradle/wrapper/gradle-wrapper.properties
 
-The wrapper downloads Gradle 8.14 from the official HTTPS distribution URL and
-verifies the SHA-256 pinned in its properties. First use requires access to the
-distribution host and its redirects; building also requires the Gradle Plugin
-Portal and Maven Central. Later builds reuse the cache. No separate backend
-dependency installation is needed: Gradle resolves dependencies during builds.
+The wrapper downloads Gradle 8.14.8 over HTTPS and verifies the SHA-256 pinned
+in its properties. First use requires access to the distribution host and its
+redirects. Gradle resolves build dependencies from the Gradle Plugin Portal and
+Maven Central and reuses them from its cache on later builds. Gradle publishes
+SHA-256 values for the distribution and the checked-in wrapper JAR.
+[Gradle release checksums](https://gradle.org/release-checksums/)
 
 ~~~powershell
 # Download/verify the pinned Gradle distribution and print JVM/version details.
