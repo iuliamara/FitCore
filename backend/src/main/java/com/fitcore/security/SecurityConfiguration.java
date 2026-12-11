@@ -59,7 +59,9 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/health/ready").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/admin/users", "/api/admin/dashboard").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/tipuri/events").hasAnyRole("ADMIN", "CLIENT")
+                .requestMatchers(HttpMethod.GET, "/api/events").hasAnyRole("ADMIN", "CLIENT", "ANTRENOR")
                 .requestMatchers(HttpMethod.PUT, "/api/auth/update-profile").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/tipuri", "/api/clase", "/api/utilizatori/antrenori").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/client/*/activ", "/api/abonamente/client/*/istoric",

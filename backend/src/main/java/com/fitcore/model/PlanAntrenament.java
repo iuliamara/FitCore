@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @Entity
+@EntityListeners(com.fitcore.membership.TrainingPlanObserver.class)
 @Data
 public class PlanAntrenament {
     @Id

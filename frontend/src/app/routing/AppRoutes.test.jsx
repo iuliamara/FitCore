@@ -132,7 +132,7 @@ describe('real provider, URL routes and shared layouts', () => {
   })
 
   it('clearly labels the existing mock administrator pages', async () => {
-    server.setAccount(accounts.ADMIN); mount('/admin/users')
+    server.setAccount(accounts.ADMIN); mount('/admin/notifications')
     expect(await screen.findByText(/Pagină demonstrativă/)).toBeVisible()
     await userEvent.click(screen.getByRole('link', { name: 'Abonamente' }))
     expect(await screen.findByRole('heading', { name: 'Gestionare abonamente' })).toBeVisible()

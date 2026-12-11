@@ -19,6 +19,7 @@ public interface ClasaGroupRepository extends JpaRepository<ClasaGroup, Long> {
     List<ClasaGroup> findByTrainerId(Long trainerId);
 
     long countByTrainerId(Long trainerId);
+    long countByDataOraAfter(LocalDateTime dateTime);
 
     List<ClasaGroup> findByTrainerIdAndDataOraAfter(Long trainerId, LocalDateTime dateTime);
 

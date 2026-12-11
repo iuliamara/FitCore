@@ -5,6 +5,7 @@ import { BookingCards, MemberHeader } from '../components/member/MemberUI'
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -13,7 +14,8 @@ export default function Bookings() {
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
   const [pendingId, setPendingId] = useState(null)
   const load = useCallback(async signal => (await api.get('/rezervari/user/' + account.id, { signal })).data, [account.id])
-  const { data: activeBookings, loading, error: loadError, reload } = useAsyncResource(load, [])
+  const { data: activeBookings, loading, error: loadError, reload, refresh } = useAsyncResource(load, [])
+  useResourceEvents(refresh, 'classes-changed')
   const handleCancel = async id => {
     setPendingId(id)
     clearFeedback()

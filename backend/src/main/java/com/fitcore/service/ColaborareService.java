@@ -11,9 +11,12 @@ import com.fitcore.repository.ClientRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fitcore.membership.MembershipCatalogueEvents.CoachingChanged;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static java.util.Arrays.asList;
 import java.util.stream.Collectors;
@@ -23,6 +26,7 @@ public class ColaborareService {
     @Autowired private com.fitcore.membership.MembershipEligibility eligibility;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
+    @Autowired private ApplicationEventPublisher events;
 
     @Autowired
     private ColaborareRepository colaborareRepository;
@@ -38,6 +42,7 @@ public class ColaborareService {
         return antrenorService.getAllAntrenori();
     }
 
+    @Transactional
     public Colaborare requestTrainer(CoachingRequest request) {
         Long clientId = access.requireRole("CLIENT");
         requests.validate(request);
@@ -55,7 +60,9 @@ public class ColaborareService {
         colaborare.setClient(client);
         colaborare.setTrainer(trainer);
         colaborare.setStatus("pending");
-        return colaborareRepository.save(colaborare);
+        var saved = colaborareRepository.save(colaborare);
+        events.publishEvent(new CoachingChanged(clientId, Set.of(trainerId)));
+        return saved;
     }
 
     public Optional<Colaborare> getActiveColaborare(Long clientId) {
@@ -79,13 +86,21 @@ public class ColaborareService {
         if ("accepted".equals(colaborare.getStatus())) return;
         if (!"pending".equals(colaborare.getStatus())) throw new BusinessRuleException("RESOURCE_CONFLICT", 409);
 
-        colaborareRepository.rejectCompetingRequests(colaborare.getClient().getId(), colaborareId);
+        long member = colaborare.getClient().getId();
+        // Capture every affected trainer before the bulk update removes competing assignments.
+        var trainers = colaborareRepository.findByClientIdAndStatusIn(member, asList("pending", "accepted"))
+                .stream().map(c -> c.getTrainer().getId()).collect(Collectors.toSet());
+        colaborareRepository.rejectCompetingRequests(member, colaborareId);
         colaborare.setStatus("accepted");
+        events.publishEvent(new CoachingChanged(member, trainers));
     }
 
     @Transactional
     public void rejectRequest(Long colaborareId) {
-        ownedForMutation(colaborareId).setStatus("rejected");
+        var colaborare = ownedForMutation(colaborareId);
+        if ("rejected".equals(colaborare.getStatus())) return;
+        colaborare.setStatus("rejected");
+        events.publishEvent(new CoachingChanged(colaborare.getClient().getId(), Set.of(colaborare.getTrainer().getId())));
     }
 
     private Colaborare ownedForMutation(Long id) {

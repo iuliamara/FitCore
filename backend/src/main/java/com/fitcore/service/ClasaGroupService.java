@@ -13,6 +13,8 @@ import com.fitcore.repository.ClasaGroupRepository;
 import com.fitcore.repository.RezervareRepository;
 import com.fitcore.security.BusinessRequests;
 import com.fitcore.security.ResourceAccess;
+import com.fitcore.membership.MembershipCatalogueEvents.ClassesChanged;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 public class ClasaGroupService {
@@ -20,6 +22,7 @@ public class ClasaGroupService {
     @Autowired private RezervareRepository rezervareRepository;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
+    @Autowired private ApplicationEventPublisher events;
 
     public List<ClassResponse> getAllClases() {
         access.currentId();
@@ -49,6 +52,7 @@ public class ClasaGroupService {
         access.requireOwn("ANTRENOR", trainerId);
         return clasaGroupRepository.findByTrainerIdAndDate(trainerId, date);
     }
+    @Transactional
     public ClassResponse createClasa(ClassRequest request) {
         Long trainerId = access.requireRole("ANTRENOR");
         requests.validate(request);
@@ -57,7 +61,9 @@ public class ClasaGroupService {
         clasa.setCapacitateMaxima(request.getCapacitateMaxima());
         clasa.setLocuriDisponibile(clasa.getCapacitateMaxima());
         clasa.setTrainerId(trainerId);
-        return ClassResponse.from(clasaGroupRepository.save(clasa));
+        var response = ClassResponse.from(clasaGroupRepository.save(clasa));
+        events.publishEvent(new ClassesChanged());
+        return response;
     }
     @Transactional
     public ClassResponse updateClasa(Long id, ClassRequest details) {
@@ -72,12 +78,15 @@ public class ClasaGroupService {
             clasa.setCapacitateMaxima(details.getCapacitateMaxima());
             clasa.setLocuriDisponibile(details.getCapacitateMaxima() - occupied);
         }
-        return ClassResponse.from(clasaGroupRepository.save(clasa));
+        var response = ClassResponse.from(clasaGroupRepository.save(clasa));
+        events.publishEvent(new ClassesChanged());
+        return response;
     }
     @Transactional
     public void deleteClasa(Long id) {
         var clasa = ownedClass(id);
         clasaGroupRepository.delete(clasa);
+        events.publishEvent(new ClassesChanged());
     }
     private ClasaGroup ownedClass(Long id) {
         access.requireRole("ANTRENOR");

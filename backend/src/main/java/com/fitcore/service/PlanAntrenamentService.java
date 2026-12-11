@@ -82,7 +82,7 @@ public class PlanAntrenamentService {
     public PlanAntrenament getActivePlanForClient(Long clientId) {
         access.requireOwn("CLIENT", clientId);
         eligibility.require(clientId, com.fitcore.model.Entitlement.PERSONALIZED_TRAINING_PROGRAM);
-        return planAntrenamentRepository.findFirstByClientIdAndStatusOrderByDataCreareDesc(clientId, "Activ")
+        return planAntrenamentRepository.findFirstByClientIdAndStatusOrderByDataCreareDescIdDesc(clientId, "Activ")
                 .orElse(null);
     }
 }

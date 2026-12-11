@@ -5,6 +5,7 @@ import { ClassCard, MemberHeader } from '../components/member/MemberUI'
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api from '../../api'
 
@@ -32,7 +33,8 @@ export default function Schedule() {
     const [classes, bookings] = await Promise.all([api.get('/clase', { signal }), api.get('/rezervari/user/' + account.id, { signal })])
     return { allClasses: classes.data, bookedIds: bookings.data.map(booking => booking.clasa.id) }
   }, [account.id])
-  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
+  const { data, loading, error: loadError, reload, refresh, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
+  useResourceEvents(refresh, 'classes-changed')
   const { allClasses, bookedIds } = data
   const handleReserve = async cls => {
     if (loadingId !== null) return
@@ -44,8 +46,10 @@ export default function Schedule() {
       updateData(previous => ({
         ...previous,
         allClasses: previous.allClasses.map(item => item.id === reservedClass.id ? reservedClass : item),
-        bookedIds: [...previous.bookedIds, reservedClass.id],
+        bookedIds: previous.bookedIds.includes(reservedClass.id) ? previous.bookedIds : [...previous.bookedIds, reservedClass.id],
       }))
+      // An SSE refresh can finish before this mutation response arrives. Reconcile its snapshot.
+      refresh()
       showSuccess('Rezervare confirmată la ' + cls.tip + ' - ' + time.format(new Date(cls.dataOra)) + '!')
     } catch (error) { showError(<MemberActionError error={error} fallback="Eroare la rezervare. Încearcă din nou." />) }
     finally { setLoadingId(null) }

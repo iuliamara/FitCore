@@ -4,6 +4,7 @@ import { OperationsHeader, OperationsSection, OperationsTable } from '../compone
 import { useCallback, useRef, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -20,7 +21,8 @@ function TrainerPlans() {
     const [clients, plans] = await Promise.all([api.get('/colaborari/trainer/'+account.id+'/accepted', { signal }), api.get('/plans/trainer/'+account.id, { signal })])
     return { clients: clients.data || [], plans: plans.data || [] }
   }, [account.id])
-  const { data, loading, error: loadError, reload } = useAsyncResource(load, { clients: [], plans: [] })
+  const { data, loading, error: loadError, reload, refresh } = useAsyncResource(load, { clients: [], plans: [] })
+  useResourceEvents(refresh, 'plan-changed coaching-changed')
   const { clients, plans } = data
   const clientId = selectedClientId || clients[0]?.clientId || ''
   const handleExerciseChange = (index, field, value) => setExercitii(previous => previous.map((item, idx) => idx === index ? { ...item, [field]: value } : item))

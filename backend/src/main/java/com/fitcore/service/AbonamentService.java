@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class AbonamentService {
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.context.ApplicationEventPublisher events;
     private final TipAbonamentRepository offers;
     private final AbonamentClientRepository memberships;
     private final ClientRepository clients;
@@ -97,7 +98,9 @@ public class AbonamentService {
         if (old.getStare()!=Stare.OPEN || old.getInceputLa()>now || memberships.existsByPredecessorId(old.getId()))
             throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT");
         old.setStare(Stare.ENDED); old.setIncheiatLa(Math.min(now,old.getExpiraLa()));
-        return MembershipResponse.from(memberships.saveAndFlush(old),now);
+        var response = MembershipResponse.from(memberships.saveAndFlush(old),now);
+        events.publishEvent(new MembershipCatalogueEvents.MembershipChanged(client));
+        return response;
     }
     private AbonamentClient ownedLocal(Long client,Long id) {
         var membership=memberships.findById(id).orElseThrow(ResourceAccess::denied);
@@ -117,7 +120,9 @@ public class AbonamentService {
         catch (ArithmeticException failure) { throw new MembershipException(409,"MEMBERSHIP_TRANSITION_CONFLICT"); }
         var membership=AbonamentClient.capture(client,offer,start,end,now,Sursa.LOCAL_SIMULATION);
         membership.setPredecessorId(predecessor);
-        return MembershipResponse.from(memberships.saveAndFlush(membership),now);
+        var response = MembershipResponse.from(memberships.saveAndFlush(membership),now);
+        events.publishEvent(new MembershipCatalogueEvents.MembershipChanged(clientId));
+        return response;
     }
     @Transactional(readOnly=true)
     public List<MembershipResponse> getAbonamenteClient(Long client) {

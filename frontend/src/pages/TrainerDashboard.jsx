@@ -4,6 +4,7 @@ import { ClientRequests, OperationsHeader, OperationsLink, OperationsMetrics, Op
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -20,7 +21,8 @@ function TrainerDashboard() {
     ])
     return { stats: stats.data, pendingRequests: pending.data, upcomingClasses: upcoming.data }
   }, [account.id])
-  const { data, loading, error: loadError, reload } = useAsyncResource(load, { stats: {}, pendingRequests: [], upcomingClasses: [] })
+  const { data, loading, error: loadError, reload, refresh } = useAsyncResource(load, { stats: {}, pendingRequests: [], upcomingClasses: [] })
+  useResourceEvents(refresh, 'classes-changed coaching-changed')
   const { stats, pendingRequests, upcomingClasses } = data
   const handleAccept = async id => {
     setPendingId(id)

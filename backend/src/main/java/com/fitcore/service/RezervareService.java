@@ -11,6 +11,8 @@ import com.fitcore.repository.RezervareRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fitcore.membership.MembershipCatalogueEvents.ClassesChanged;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 
@@ -19,6 +21,7 @@ public class RezervareService {
     @Autowired private com.fitcore.membership.MembershipEligibility eligibility;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
+    @Autowired private ApplicationEventPublisher events;
 
     @Autowired
     private RezervareRepository rezervareRepository;
@@ -63,7 +66,9 @@ public class RezervareService {
         rezervare.setClient(client);
         rezervare.setClasa(clasa);
         rezervare.setStatus("activ");
-        return ReservationResponse.from(rezervareRepository.save(rezervare));
+        var response = ReservationResponse.from(rezervareRepository.save(rezervare));
+        events.publishEvent(new ClassesChanged());
+        return response;
     }
 
     @Transactional
@@ -79,5 +84,6 @@ public class RezervareService {
         clasa.setLocuriDisponibile(Math.max(0, Math.min(clasa.getLocuriDisponibile() + 1, remaining)));
         clasaGroupRepository.saveAndFlush(clasa);
         rezervareRepository.delete(rezervare);
+        events.publishEvent(new ClassesChanged());
     }
 }

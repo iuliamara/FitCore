@@ -20,8 +20,8 @@ export const navigation = {
     { path: '/trainer/classes', icon: CalendarDays, label: 'Gestionare clase' },
   ],
   ADMIN: [
-    { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Tablou de bord', demo: true },
-    { path: '/admin/users', icon: UsersRound, label: 'Utilizatori', demo: true },
+    { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Tablou de bord' },
+    { path: '/admin/users', icon: UsersRound, label: 'Utilizatori' },
     { path: '/admin/subscriptions', icon: CreditCard, label: 'Abonamente' },
     { path: '/admin/notifications', icon: Bell, label: 'Notificări', demo: true },
     { path: '/admin/reports', icon: ChartNoAxesColumnIncreasing, label: 'Rapoarte', demo: true },

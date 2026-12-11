@@ -6,6 +6,7 @@ import { IconTile, MemberHeader } from '../components/member/MemberUI'
 import { useCallback } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import api from '../../api'
 
 function Workout() {
@@ -14,7 +15,8 @@ function Workout() {
     const response = await api.get('/plans/client/'+account.id+'/active', { signal })
     return response.data?.id ? response.data : null
   }, [account.id])
-  const { data: plan, loading, error: loadError, reload } = useAsyncResource(load, null)
+  const { data: plan, loading, error: loadError, reload, refresh } = useAsyncResource(load, null)
+  useResourceEvents(refresh, 'plan-changed membership-changed')
   const genericPlans = ['Începător — Full Body', 'Cardio & Condiție Fizică', 'Forță — Intermediar']
 
   return <div className="member-page">

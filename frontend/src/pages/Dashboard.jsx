@@ -6,6 +6,7 @@ import { BookingCards, IconTile, MemberHeader } from '../components/member/Membe
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -33,7 +34,8 @@ export default function Dashboard() {
     today.setHours(0, 0, 0, 0)
     return (response.data || []).filter(booking => booking.clasa && new Date(booking.clasa.dataOra) >= today)
   }, [user.id])
-  const { data: upcomingBookings, loading, error: loadError, reload } = useAsyncResource(load, [])
+  const { data: upcomingBookings, loading, error: loadError, reload, refresh } = useAsyncResource(load, [])
+  useResourceEvents(refresh, 'classes-changed')
   const handleCancel = async id => {
     setPendingId(id)
     clearFeedback()

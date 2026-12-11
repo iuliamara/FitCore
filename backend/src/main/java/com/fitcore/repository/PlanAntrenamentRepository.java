@@ -8,5 +8,5 @@ import java.util.Optional;
 
 public interface PlanAntrenamentRepository extends JpaRepository<PlanAntrenament, Long> {
     List<PlanAntrenament> findByAntrenorId(Long antrenorId);
-    Optional<PlanAntrenament> findFirstByClientIdAndStatusOrderByDataCreareDesc(Long clientId, String status);
+    Optional<PlanAntrenament> findFirstByClientIdAndStatusOrderByDataCreareDescIdDesc(Long clientId, String status);
 }

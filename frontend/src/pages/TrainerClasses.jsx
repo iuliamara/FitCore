@@ -4,6 +4,7 @@ import { OperationsHeader, OperationsSection, OperationsTable } from '../compone
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -15,7 +16,8 @@ function TrainerClasses() {
   const [deletingId, setDeletingId] = useState(null)
   const [form, setForm] = useState({ tip: 'Cycling', capacitateMaxima: 12, data: new Date().toISOString().slice(0, 10), ora: '07:00' })
   const load = useCallback(async signal => (await api.get('/clase', { params: { trainerId: account.id }, signal })).data, [account.id])
-  const { data: classes, loading, error: loadError, reload, updateData } = useAsyncResource(load, [])
+  const { data: classes, loading, error: loadError, reload, refresh, updateData } = useAsyncResource(load, [])
+  useResourceEvents(refresh, 'classes-changed')
   const handleChange = (field, value) => setForm(previous => ({ ...previous, [field]: value }))
   const handleSave = async event => {
     event.preventDefault()

@@ -9,4 +9,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmailIgnoreCase(String email);
     
     List<User> findByRol(String rol);
+    long countByRol(String rol);
 }

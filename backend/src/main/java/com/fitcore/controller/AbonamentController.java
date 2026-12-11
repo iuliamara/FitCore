@@ -30,7 +30,7 @@ public class AbonamentController {
     public ResponseEntity<SseEmitter> catalogueEvents(HttpSession session) {
         Long member = access.hasRole("CLIENT") ? access.currentId() : null;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
-                .body(catalogueEvents.subscribe(session, member));
+                .body(catalogueEvents.subscribe(session, member, null));
     }
     @GetMapping("/client/{clientId}/activ")
     public ResponseEntity<MembershipResponse> getAbonamentActiv(@PathVariable Long clientId) {

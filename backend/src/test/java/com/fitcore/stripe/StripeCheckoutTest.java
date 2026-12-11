@@ -366,6 +366,7 @@ class StripeCheckoutTest {
             assertEquals(1, owner.getResponse().getContentAsString().split("event:membership-changed", -1).length - 1);
             assertFalse(other.getResponse().getContentAsString().contains("membership-changed"));
             assertFalse(admin.getResponse().getContentAsString().contains("membership-changed"));
+            assertEquals(1, admin.getResponse().getContentAsString().split("event:admin-changed", -1).length - 1);
         } finally {
             jdbc.update("UPDATE tipuri_abonament SET pret_bani=?,beneficii=? WHERE id=1", old.get("pret_bani"), old.get("beneficii"));
             jdbc.update("UPDATE stripe_offer_provisioning SET stripe_price_id=? WHERE offer_id=1", PRICE);

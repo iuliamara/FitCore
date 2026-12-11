@@ -5,6 +5,7 @@ import { MemberHeader } from '../components/member/MemberUI'
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api from '../../api'
 
@@ -30,15 +31,15 @@ function Trainers() {
     ])
     return { trainers: trainers.data, currentTrainer: current.data || null, pendingTrainerIds: pending.data || [] }
   }, [account.id])
-  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { trainers: [], currentTrainer: null, pendingTrainerIds: [] })
+  const { data, loading, error: loadError, reload, refresh } = useAsyncResource(load, { trainers: [], currentTrainer: null, pendingTrainerIds: [] })
+  useResourceEvents(refresh, 'coaching-changed membership-changed')
   const { trainers, currentTrainer, pendingTrainerIds } = data
   const handleRequest = async trainer => {
     setRequestId(trainer.id)
     clearFeedback()
     try {
       await api.post('/colaborari/solicita', { trainerId: trainer.id })
-      const pending = await api.get('/colaborari/client/'+account.id+'/pending-trainers')
-      updateData(previous => ({ ...previous, pendingTrainerIds: pending.data || [] }))
+      await reload()
       showSuccess(`Cerere trimisă cu succes către ${trainer.nume}!`)
     } catch (error) { showError(<MemberActionError error={error} fallback="Cererea nu a putut fi trimisă." />) }
     finally { setRequestId(null) }

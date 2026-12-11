@@ -4,6 +4,7 @@ import { ClientIdentity, ClientRequests, OperationsHeader, OperationsLink, Opera
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
@@ -16,7 +17,8 @@ function TrainerClients() {
     const [pending, active] = await Promise.all([api.get('/colaborari/trainer/'+account.id+'/pending', { signal }), api.get('/colaborari/trainer/'+account.id+'/accepted', { signal })])
     return { pendingRequests: pending.data || [], activeClients: active.data || [] }
   }, [account.id])
-  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { pendingRequests: [], activeClients: [] })
+  const { data, loading, error: loadError, reload, refresh, updateData } = useAsyncResource(load, { pendingRequests: [], activeClients: [] })
+  useResourceEvents(refresh, 'coaching-changed')
   const { pendingRequests, activeClients } = data
   const handleAccept = async id => {
     setPendingId(id)
