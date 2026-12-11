@@ -343,6 +343,22 @@ identity synchronization scope; those business defects remain unchanged. No paym
 catalog, progress, logging, admin-account-management or future product feature
 was implemented.
 
+## Gradle distribution advisory
+
+The official Gradle 8.14.8 distribution bundles legacy `commons-lang:commons-lang:2.6`,
+which is affected by CVE-2025-48924. The vulnerable code can cause a stack overflow
+in a process that calls it with untrusted input. The scan establishes the library's
+presence in the build tool. Reachability during the normal FitCore build remains
+unverified. [Apache Commons advisory](https://svn.apache.org/repos/infra/websites/production/commons/content/proper/commons-lang/security.html)
+
+The Spring Boot Gradle plugin also pulls in `org.apache.commons:commons-lang3`
+through Commons Compress. The backend build constrains that plugin dependency
+to the patched 3.18.0 release. The constraint applies to the project's buildscript
+classpath. The 2.6 library belongs to the upstream Gradle distribution. Verification
+checked the executable application JAR, the backend runtime image layers, and the
+JAR packaged inside that image for legacy Commons Lang. All three checks found
+zero matches.
+
 ## Run and verify
 
 Use JDK 21, the pinned Gradle 8.14.8 wrapper, and Node 24.21.0/npm 11.21.0.
