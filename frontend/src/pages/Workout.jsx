@@ -1,7 +1,12 @@
-import { LoadingState, EmptyState, ErrorState } from '../components/feedback/Feedback'
+import { ArrowRight, ClipboardList, Dumbbell } from 'lucide-react'
+import { Link } from 'react-router'
+import { LoadingState, EmptyState } from '../components/feedback/Feedback'
+import { MemberErrorState } from '../components/member/MemberFeedback'
+import { IconTile, MemberHeader } from '../components/member/MemberUI'
 import { useCallback } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import api from '../../api'
 
 function Workout() {
@@ -10,67 +15,39 @@ function Workout() {
     const response = await api.get('/plans/client/'+account.id+'/active', { signal })
     return response.data?.id ? response.data : null
   }, [account.id])
-  const { data: plan, loading, error: loadError, reload } = useAsyncResource(load, null)
+  const { data: plan, loading, error: loadError, reload, refresh } = useAsyncResource(load, null)
+  useResourceEvents(refresh, 'plan-changed membership-changed')
   const genericPlans = ['Începător — Full Body', 'Cardio & Condiție Fizică', 'Forță — Intermediar']
 
-  return (
-    <>
-        <div className="page-header">
-          <h2>Planul meu de antrenament</h2>
-          <p className="subtitle">Creat de antrenorul tău personal.</p>
+  return <div className="member-page">
+    <MemberHeader icon={Dumbbell} title="Planul meu de antrenament" description="Consultă exercițiile, seriile și repetările stabilite de antrenor." />
+    <section className="member-section" aria-labelledby="member-training-plan">
+      <div className="member-section-heading">
+        <h3 id="member-training-plan">{plan ? 'Plan activ: ' + plan.tipPlan : 'Plan personalizat'}</h3>
+        {plan && <span className="badge badge-active">Status: {plan.status}</span>}
+      </div>
+      {loadError ? <MemberErrorState error={loadError} onRetry={reload} /> : loading ? <LoadingState>Se încarcă planul...</LoadingState> : plan ? (
+        <ol className="member-exercises">
+          {plan.exercitii.map((exercise, index) => <li className="member-panel member-exercise" key={index}>
+            <span className="member-exercise-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+            <h4>{exercise.nume}</h4>
+            <dl><div><dt>Serii</dt><dd>{exercise.serii}</dd></div><div><dt>Repetări</dt><dd>{exercise.repetari}</dd></div></dl>
+          </li>)}
+        </ol>
+      ) : (
+        <div className="member-panel member-workout-empty">
+          <EmptyState>Nu ai un plan activ momentan. Cere un plan antrenorului tău sau urmărește planurile generice.</EmptyState>
+          <Link className="btn-secondary member-action" to="/member/trainers">Vezi echipa de antrenori <ArrowRight size={16} aria-hidden="true" /></Link>
         </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3>{plan ? `Plan activ: ${plan.tipPlan}` : 'Niciun plan activ'}</h3>
-            {plan && <span className="badge badge-active">Status: {plan.status}</span>}
-          </div>
-
-          {loadError ? <ErrorState error={loadError} onRetry={reload} /> : loading ? (
-            <LoadingState>Se încarcă planul...</LoadingState>
-          ) : plan ? (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Exercițiu</th>
-                  <th>Serii</th>
-                  <th>Repetări</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.exercitii.map((ex, i) => (
-                  <tr key={i}>
-                    <td>
-                      <div className="ex-number">{i + 1}</div>
-                    </td>
-                    <td style={{ fontWeight: '500' }}>{ex.nume}</td>
-                    <td>{ex.serii}</td>
-                    <td>{ex.repetari}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <EmptyState>
-              Nu ai un plan activ momentan. Cere un plan antrenorului tău sau urmărește planurile generice.
-            </EmptyState>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3>Planuri generale</h3>
-          </div>
-          {genericPlans.map((planText, i) => (
-            <div className="generic-plan-row" key={i}>
-              <span>{planText}</span>
-              <button className="btn-secondary">Vezi</button>
-            </div>
-          ))}
-        </div>
-      </>
-  );
+      )}
+    </section>
+    <section className="member-section" aria-labelledby="member-general-plans">
+      <h3 id="member-general-plans">Planuri generale</h3>
+      <ul className="member-card-grid member-generic-plans">
+        {genericPlans.map(name => <li className="member-panel" key={name}><IconTile icon={ClipboardList} />{name}</li>)}
+      </ul>
+    </section>
+  </div>
 }
 
-export default Workout;
+export default Workout

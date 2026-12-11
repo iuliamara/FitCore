@@ -1,205 +1,110 @@
-import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { LoadingState, EmptyState, InlineAlert } from '../components/feedback/Feedback'
+import { MemberActionError, MemberErrorState } from '../components/member/MemberFeedback'
+import { ClassCard, MemberHeader } from '../components/member/MemberUI'
 import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
-import api, { businessErrorMessage } from '../../api'
+import api from '../../api'
 
-const DAY_NAMES = ['Dum', 'Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm']
-const DAY_NAMES_FULL = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă']
-const MONTHS = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const weekdays = new Intl.DateTimeFormat('ro-RO', { weekday: 'short' })
+const fullDate = new Intl.DateTimeFormat('ro-RO', { dateStyle: 'full' })
+const weekRange = new Intl.DateTimeFormat('ro-RO', { day: 'numeric', month: 'short', year: 'numeric' })
+const time = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit' })
 
-function getMonday(date) {
-  const d = new Date(date)
-  const day = d.getDay()
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1)
-  d.setDate(diff)
-  d.setHours(12, 0, 0, 0)
-  return d
+function offsetDay(date, days) {
+  const result = new Date(date)
+  result.setDate(result.getDate() + days)
+  return result
 }
 
-function formatDate(date) {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
+function dateKey(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-')
 }
 
-function getWeekDays(monday) {
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + i)
-    d.setHours(12, 0, 0, 0)
-    return d
-  })
-}
-
-function Schedule() {
+export default function Schedule() {
   const { account } = useAuth()
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
-
-  const today = new Date(); today.setHours(12, 0, 0, 0)
-  const [weekStart, setWeekStart] = useState(() => getMonday(today))
-  const [selectedDate, setSelectedDate] = useState(() => formatDate(today))
+  const [selectedDay, setSelectedDay] = useState(() => new Date())
   const [loadingId, setLoadingId] = useState(null)
   const load = useCallback(async signal => {
-    const [classes, bookings] = await Promise.all([api.get('/clase', { signal }), api.get('/rezervari/user/'+account.id, { signal })])
+    const [classes, bookings] = await Promise.all([api.get('/clase', { signal }), api.get('/rezervari/user/' + account.id, { signal })])
     return { allClasses: classes.data, bookedIds: bookings.data.map(booking => booking.clasa.id) }
   }, [account.id])
-  const { data, loading, error: loadError, reload, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
+  const { data, loading, error: loadError, reload, refresh, updateData } = useAsyncResource(load, { allClasses: [], bookedIds: [] })
+  useResourceEvents(refresh, 'classes-changed')
   const { allClasses, bookedIds } = data
   const handleReserve = async cls => {
     if (loadingId !== null) return
-    setLoadingId(cls.id); clearFeedback()
+    setLoadingId(cls.id)
+    clearFeedback()
     try {
       const { data: reservation } = await api.post('/rezervari', { clasaId: cls.id })
       const reservedClass = reservation.clasa
       updateData(previous => ({
         ...previous,
         allClasses: previous.allClasses.map(item => item.id === reservedClass.id ? reservedClass : item),
-        bookedIds: [...previous.bookedIds, reservedClass.id],
+        bookedIds: previous.bookedIds.includes(reservedClass.id) ? previous.bookedIds : [...previous.bookedIds, reservedClass.id],
       }))
-      showSuccess(`Rezervare confirmată la ${cls.tip} — ${new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}!`)
-    } catch (error) { showError(businessErrorMessage(error, 'Eroare la rezervare. Încearcă din nou.')) }
+      // An SSE refresh can finish before this mutation response arrives. Reconcile its snapshot.
+      refresh()
+      showSuccess('Rezervare confirmată la ' + cls.tip + ' - ' + time.format(new Date(cls.dataOra)) + '!')
+    } catch (error) { showError(<MemberActionError error={error} fallback="Eroare la rezervare. Încearcă din nou." />) }
     finally { setLoadingId(null) }
   }
-  const weekDays = getWeekDays(weekStart)
-  const classesForDate = allClasses.filter(c => {
-    const classDate = new Date(c.dataOra)
-    return classDate.toISOString().slice(0, 10) === selectedDate
-  })
-  const weekEnd = weekDays[6]
 
-  const prevWeek = () => {
-    const d = new Date(weekStart)
-    d.setDate(d.getDate() - 7)
-    setWeekStart(d)
-  }
+  const todayKey = dateKey(new Date())
+  const selectedKey = dateKey(selectedDay)
+  const weekStart = offsetDay(selectedDay, -((selectedDay.getDay() + 6) % 7))
+  const days = Array.from({ length: 7 }, (_, index) => offsetDay(weekStart, index))
+  const daysWithClasses = new Set(allClasses.map(group => dateKey(new Date(group.dataOra))))
+  const classesForDay = allClasses.filter(group => dateKey(new Date(group.dataOra)) === selectedKey)
+    .sort((a, b) => Date.parse(a.dataOra) - Date.parse(b.dataOra))
 
-  const nextWeek = () => {
-    const d = new Date(weekStart)
-    d.setDate(d.getDate() + 7)
-    setWeekStart(d)
-  }
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
+  return <div className="member-page">
+    <MemberHeader icon={CalendarDays} title="Program clase" description="Alege o zi, verifică locurile și rezervă clasa dorită." />
+    <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+    <div className="member-panel member-week">
+      <div className="member-week-heading">
+        <button type="button" className="icon-button" aria-label="Săptămâna anterioară" onClick={() => setSelectedDay(day => offsetDay(day, -7))}>
+          <ChevronLeft size={20} aria-hidden="true" />
+        </button>
+        <p>{weekRange.formatRange(days[0], days[6])}</p>
+        <button type="button" className="icon-button" aria-label="Săptămâna următoare" onClick={() => setSelectedDay(day => offsetDay(day, 7))}>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="member-week-days" role="group" aria-label="Zilele săptămânii">
+        {days.map(day => {
+          const key = dateKey(day)
+          return <button key={key} type="button" className="member-day"
+            aria-label={fullDate.format(day) + (daysWithClasses.has(key) ? ', clase programate' : '')}
+            aria-pressed={key === selectedKey} aria-current={key === todayKey ? 'date' : undefined}
+            data-has-classes={daysWithClasses.has(key)} onClick={() => setSelectedDay(day)}>
+            <span>{weekdays.format(day)}</span><strong>{day.getDate()}</strong>
+          </button>
+        })}
+      </div>
+    </div>
 
-  return (
-    <>
-        <div className="page-header">
-          <h2>Program clase</h2>
-          <p className="subtitle">Selectează o zi pentru a vedea clasele disponibile.</p>
-        </div>
-
-        <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-
-        {/* Navigator săptămânal */}
-        <div className="card" style={{ marginBottom: '16px' }}>
-          <div className="week-nav">
-            <button className="week-arrow" onClick={prevWeek}>←</button>
-            <span className="week-label">
-              {weekDays[0].getDate()} {MONTHS[weekDays[0].getMonth()]} — {weekEnd.getDate()} {MONTHS[weekEnd.getMonth()]} {weekEnd.getFullYear()}
-            </span>
-            <button className="week-arrow" onClick={nextWeek}>→</button>
-          </div>
-
-          <div className="week-days">
-            {weekDays.map(day => {
-              const dateStr = formatDate(day)
-              const isSelected = dateStr === selectedDate
-              const isToday = formatDate(day) === formatDate(today)
-              const hasClasses = allClasses.some(c => {
-                const classDate = new Date(c.dataOra)
-                return classDate.toISOString().slice(0, 10) === dateStr
-              })
-
-              return (
-                <div
-                  key={dateStr}
-                  className={`week-day ${isSelected ? 'week-day-selected' : ''} ${isToday ? 'week-day-today' : ''}`}
-                  onClick={() => setSelectedDate(dateStr)}
-                >
-                  <div className="week-day-name">{DAY_NAMES[day.getDay()]}</div>
-                  <div className="week-day-num">{day.getDate()}</div>
-                  {hasClasses && <div className="week-day-dot"></div>}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Lista de clase pentru ziua selectată */}
-        <div className="card">
-          <div className="card-header">
-            <h3>
-              {DAY_NAMES_FULL[new Date(selectedDate + 'T12:00:00').getDay()]},{' '}
-              {new Date(selectedDate + 'T12:00:00').getDate()}{' '}
-              {MONTHS[new Date(selectedDate + 'T12:00:00').getMonth()]}
-            </h3>
-          </div>
-
-          {loading ? (
-            <LoadingState>Se încarcă...</LoadingState>
-          ) : classesForDate.length === 0 ? (
-            <EmptyState>Nu există clase programate în această zi.</EmptyState>
-          ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Oră</th>
-                  <th>Clasă</th>
-                  <th>Locuri</th>
-                  <th>Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {classesForDate.map(cls => {
-                  const isBooked = bookedIds.includes(cls.id)
-                  const isFull = cls.locuriDisponibile === 0
-                  const isLoading = loadingId === cls.id
-
-                  return (
-                    <tr key={cls.id}>
-                      <td>{new Date(cls.dataOra).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}</td>
-                      <td style={{ fontWeight: '500' }}>{cls.tip}</td>
-                      <td>{cls.locuriDisponibile}/{cls.capacitateMaxima}</td>
-                      <td>
-                        {isFull
-                          ? <span className="badge badge-expired">Complet</span>
-                          : isBooked
-                          ? <span className="badge badge-active">Rezervat</span>
-                          : <span className="badge badge-active">Locuri libere</span>
-                        }
-                      </td>
-                      <td>
-                        {isBooked ? (
-                          <button className="btn-reserve" style={{ width: 'auto', padding: '5px 14px', background: '#ccc', cursor: 'default' }} disabled>
-                            Rezervat ✓
-                          </button>
-                        ) : isFull ? (
-                          <button className="btn-reserve" style={{ width: 'auto', padding: '5px 14px', background: '#ccc', cursor: 'default' }} disabled>
-                            Complet
-                          </button>
-                        ) : (
-                          <button
-                            className="btn-reserve"
-                            style={{ width: 'auto', padding: '5px 14px', opacity: isLoading ? 0.7 : 1 }}
-                            onClick={() => handleReserve(cls)}
-                            disabled={loadingId !== null}
-                          >
-                            {isLoading ? '...' : 'Rezervă'}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </>
-  )
+    <section className="member-section" aria-labelledby="schedule-day-title">
+      <h3 id="schedule-day-title" aria-live="polite">{fullDate.format(selectedDay)}</h3>
+      {loadError ? <MemberErrorState error={loadError} onRetry={reload} /> : loading ? <LoadingState /> : classesForDay.length === 0
+        ? <div className="member-panel member-empty"><EmptyState>Nu există clase programate în această zi.</EmptyState></div>
+        : <div className="member-card-grid">{classesForDay.map(group => {
+          const booked = bookedIds.includes(group.id)
+          const full = group.locuriDisponibile === 0
+          const status = full ? 'Complet' : booked ? 'Rezervat' : 'Locuri libere'
+          return <ClassCard key={group.id} group={group} showDate={false}
+            status={<span className={full ? 'badge badge-expired' : 'badge badge-active'}>{status}</span>}>
+            <button type="button" className={booked || full ? 'btn-secondary member-action' : 'btn-primary member-action'}
+              disabled={booked || full || loadingId !== null} onClick={() => handleReserve(group)}>
+              {booked ? 'Rezervat ✓' : full ? 'Complet' : loadingId === group.id ? 'Se rezervă…' : 'Rezervă'}
+            </button>
+          </ClassCard>
+        })}</div>}
+    </section>
+  </div>
 }
-
-export default Schedule

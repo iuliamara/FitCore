@@ -1,5 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Archive, Pencil, Plus, RotateCcw, Ticket } from 'lucide-react'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { OperationsHeader, OperationsSection, OperationsTable } from '../components/operations/OperationsUI'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useCatalogueEvents } from '../hooks/useCatalogueEvents'
 import { useFeedback } from '../hooks/useFeedback'
@@ -16,6 +18,10 @@ export default function AdminSubscriptions() {
   const [form, setForm] = useState(emptyForm)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
+  const nameInput = useRef(null)
+  useEffect(() => {
+    if (showForm) nameInput.current?.focus()
+  }, [showForm, editingId])
   const load = useCallback(async signal => (await getTipuriAbonament({ signal })).data, [])
   const { data: offers, loading, error, reload, refresh } = useAsyncResource(load, [])
   useCatalogueEvents(refresh)
@@ -72,40 +78,68 @@ export default function AdminSubscriptions() {
     setForm({ denumire: offer.denumire, pret: moneyInput(offer.pretBani), durataZile: String(offer.durataZile), beneficii: offer.beneficii || '', entitlements: [...offer.entitlements] })
     setShowForm(true)
   }
-  if (error) return <ErrorState error={error} onRetry={reload} />
-  if (loading) return <LoadingState />
-  return <>
-    <div className="page-header"><h2>Gestionare abonamente</h2>
-      <button className="btn-primary" disabled={pending} onClick={() => { setEditingId(null); setForm(emptyForm()); setShowForm(true); clearFeedback() }}>+ Adaugă tip nou</button>
-    </div>
-    <InlineAlert tone="info">Modificările ofertelor se aplică achizițiilor viitoare. Prețul, durata și beneficiile perioadelor deja acordate rămân păstrate. Nu se înregistrează încasări.</InlineAlert>
+  return <div className="ops-page">
+    <OperationsHeader icon={Ticket} title="Gestionare abonamente" description="Administrează prețurile, durata și beneficiile ofertelor.">
+      <button type="button" className="btn-primary ops-button" disabled={pending || loading || Boolean(error)}
+        onClick={() => { setEditingId(null); setForm(emptyForm()); setShowForm(true); clearFeedback() }}>
+        <Plus size={17} aria-hidden="true" /> Adaugă tip nou
+      </button>
+    </OperationsHeader>
+    <InlineAlert tone="info">Modificările ofertelor se aplică achizițiilor viitoare. Prețul, durata și beneficiile perioadelor deja acordate rămân păstrate.</InlineAlert>
     <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-    {showForm && <div className="card">
-      <h3>{editingId ? 'Editează oferta' : 'Ofertă nouă'}</h3>
-      <form className="form-grid" onSubmit={submit} aria-busy={pending}>
-        <div className="form-group"><label htmlFor="offer-name">Denumire</label><input id="offer-name" value={form.denumire} maxLength={255} required onChange={event => change('denumire', event.target.value)} /></div>
-        <div className="form-group"><label htmlFor="offer-price">Preț (RON)</label><input id="offer-price" inputMode="decimal" value={form.pret} required onChange={event => change('pret', event.target.value)} /></div>
-        <div className="form-group"><label htmlFor="offer-currency">Monedă</label><input id="offer-currency" value="RON" readOnly /></div>
-        <div className="form-group"><label htmlFor="offer-duration">Durată (zile)</label><input id="offer-duration" type="number" min="1" step="1" value={form.durataZile} required onChange={event => change('durataZile', event.target.value)} /></div>
-        <div className="form-group"><label htmlFor="offer-description">Descriere beneficii</label><input id="offer-description" maxLength={255} value={form.beneficii} onChange={event => change('beneficii', event.target.value)} /></div>
-        <fieldset className="entitlement-options"><legend>Beneficii structurate</legend>{Object.entries(entitlementLabels).map(([code, label]) =>
+    {showForm && <OperationsSection id="offer-editor" title={editingId ? 'Editează oferta' : 'Ofertă nouă'}>
+      <form className="ops-form" onSubmit={submit} aria-busy={pending}>
+        <div className="form-grid">
+          <div className="form-group">
+            <label htmlFor="offer-name">Denumire</label>
+            <input ref={nameInput} id="offer-name" value={form.denumire} maxLength={255} required onChange={event => change('denumire', event.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="offer-price">Preț (RON)</label>
+            <input id="offer-price" inputMode="decimal" value={form.pret} required onChange={event => change('pret', event.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="offer-currency">Monedă</label>
+            <input id="offer-currency" value="RON" readOnly />
+          </div>
+          <div className="form-group">
+            <label htmlFor="offer-duration">Durată (zile)</label>
+            <input id="offer-duration" type="number" min="1" step="1" value={form.durataZile} required onChange={event => change('durataZile', event.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="offer-description">Descriere beneficii</label>
+            <input id="offer-description" maxLength={255} value={form.beneficii} onChange={event => change('beneficii', event.target.value)} />
+          </div>
+        </div>
+        <fieldset className="entitlement-options ops-entitlements"><legend>Beneficii structurate</legend>{Object.entries(entitlementLabels).map(([code, label]) =>
           <label key={code}><input type="checkbox" checked={form.entitlements.includes(code)} onChange={() => toggleBenefit(code)} />{label}</label>)}</fieldset>
-        <div className="membership-actions">
-          <button className="btn-primary" disabled={pending} type="submit">{editingId ? 'Salvează modificările' : 'Creează oferta'}</button>
-          <button className="btn-secondary" disabled={pending} type="button" onClick={() => { setShowForm(false); clearFeedback() }}>Renunță</button>
+        <div className="ops-actions">
+          <button className="btn-primary ops-button" disabled={pending} type="submit">{editingId ? 'Salvează modificările' : 'Creează oferta'}</button>
+          <button className="btn-secondary ops-button" disabled={pending} type="button" onClick={() => { setShowForm(false); clearFeedback() }}>Renunță</button>
         </div>
       </form>
-    </div>}
-    <div className="card">{offers.length === 0 ? <EmptyState>Nu există oferte.</EmptyState> : <div className="table-scroll"><table className="table">
-      <thead><tr><th>Denumire</th><th>Preț</th><th>Durată</th><th>Beneficii</th><th>Stare</th><th>Acțiuni</th></tr></thead>
-      <tbody>{offers.map(offer => <tr key={offer.id}>
-        <td>{offer.denumire}</td><td>{formatMoney(offer.pretBani, offer.moneda)}</td><td>{offer.durataZile} zile</td>
-        <td>{offer.beneficii}<ul>{offer.entitlements.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul></td>
-        <td>{offer.necesitaRevizuire ? 'Necesită revizuire' : offer.esteActiv ? 'Disponibil' : 'Arhivat'}</td>
-        <td><div className="membership-actions"><button className="btn-secondary" disabled={pending} onClick={() => edit(offer)}>Editează</button>
-          <button className={offer.esteActiv ? 'btn-danger-sm' : 'btn-secondary'} disabled={pending}
-            onClick={() => setAvailability(offer.id, !offer.esteActiv)}>{offer.esteActiv ? 'Arhivează' : 'Activează'}</button></div></td>
-      </tr>)}</tbody>
-    </table></div>}</div>
-  </>
+    </OperationsSection>}
+    <OperationsSection id="admin-offer-catalogue" title="Catalog de oferte">
+      {error ? <ErrorState error={error} onRetry={reload} /> : loading ? <LoadingState /> : offers.length === 0 ? <EmptyState>Nu există oferte.</EmptyState>
+        : <OperationsTable label="Catalog de oferte" columns={['Denumire', 'Preț', 'Durată', 'Beneficii', 'Stare', 'Acțiuni']}>
+          {offers.map(offer => <tr key={offer.id}>
+            <td className="ops-cell-title">{offer.denumire}</td><td className="ops-number">{formatMoney(offer.pretBani, offer.moneda)}</td><td>{offer.durataZile} zile</td>
+            <td>{offer.beneficii}{offer.entitlements.length > 0 && <ul className="ops-benefits">{offer.entitlements.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul>}</td>
+            <td><span className={'badge ' + (offer.necesitaRevizuire ? 'badge-pending' : offer.esteActiv ? 'badge-active' : 'badge-basic')}>
+              {offer.necesitaRevizuire ? 'Necesită revizuire' : offer.esteActiv ? 'Disponibil' : 'Arhivat'}
+            </span></td>
+            <td><div className="ops-actions">
+              <button type="button" className="btn-secondary ops-button" disabled={pending} onClick={() => edit(offer)}>
+                <Pencil size={15} aria-hidden="true" /> Editează
+              </button>
+              <button type="button" className={offer.esteActiv ? 'btn-danger-sm ops-button' : 'btn-secondary ops-button'} disabled={pending}
+                onClick={() => setAvailability(offer.id, !offer.esteActiv)}>
+                {offer.esteActiv ? <Archive size={15} aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}
+                {offer.esteActiv ? 'Arhivează' : 'Activează'}
+              </button>
+            </div></td>
+          </tr>)}
+        </OperationsTable>}
+    </OperationsSection>
+  </div>
 }

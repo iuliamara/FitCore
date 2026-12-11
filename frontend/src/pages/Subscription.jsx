@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { CalendarClock, Check, CreditCard, Ticket } from 'lucide-react'
 import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { IconTile, MemberHeader } from '../components/member/MemberUI'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { useCatalogueEvents } from '../hooks/useCatalogueEvents'
@@ -16,12 +18,12 @@ function purchaseTerms(offer) {
 }
 
 function Benefits({ codes = [] }) {
-  return <ul>{codes.map(code => <li key={code}>{entitlementLabels[code]}</li>)}</ul>
+  return codes.length > 0 && <ul className="member-benefits">{codes.map(code => <li key={code}><Check size={15} aria-hidden="true" />{entitlementLabels[code]}</li>)}</ul>
 }
 function HistoricalTerms({ membership, stripeEnabled }) {
   return <>{membership.termeni === 'LEGACY_ESTIMATE'
-    ? <p>Condiții istorice estimate din oferta disponibilă la migrare; prețul achiziției nu a fost înregistrat.</p>
-    : <p>Condiții păstrate pentru această perioadă: {formatMoney(membership.tip.pretBani, membership.tip.moneda)}.
+    ? <p className="member-term">Condiții istorice estimate din oferta disponibilă la migrare; prețul achiziției nu a fost înregistrat.</p>
+    : <p className="member-term">Condiții păstrate pentru această perioadă: {formatMoney(membership.tip.pretBani, membership.tip.moneda)}.
       {membership.sursa === 'STRIPE' ? ' Plată verificată prin Stripe.' : !stripeEnabled && ' Simulare locală; nu reprezintă o plată.'}</p>}</>
 }
 
@@ -139,91 +141,116 @@ export default function Subscription() {
       }
     }
   }
-  if (error) return <ErrorState error={error} onRetry={reload} />
-  if (loading) return <LoadingState>Se încarcă abonamentele...</LoadingState>
-  return <>
-    <div className="page-header"><h2>Abonamentul meu</h2><p className="subtitle">Perioade de acces, beneficii și oferte disponibile.</p></div>
-    <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-    {verifyingPayment && <InlineAlert tone="info">{verification.delayed
-      ? 'Verificarea plății durează mai mult. Poți verifica din nou starea fără să începi o altă plată.'
-      : 'Plata trebuie verificată înainte de activarea abonamentului.'}</InlineAlert>}
-    {verification.delayed && verification.state !== 'FULFILLED' && <button type="button" className="btn-secondary"
-      onClick={() => setCheckoutRevision(previous => previous + 1)}>Verifică din nou starea plății</button>}
-    {verification.state === 'FULFILLED' && <InlineAlert tone="success">Plata a fost verificată. Perioada achiziționată este în detaliile abonamentului.</InlineAlert>}
-    {returned && verification.state === 'NONE' && <InlineAlert tone="info">Nu există o plată în curs de verificare.</InlineAlert>}
-    {checkoutReturn === 'canceled' && !verifyingPayment && verification.state !== 'FULFILLED' &&
-      <InlineAlert tone="info">Ai revenit din Checkout. Poți relua plata sau închide sesiunea Stripe.</InlineAlert>}
-    {!verifyingPayment && verification.state !== 'FULFILLED' && (checkoutReturn === 'canceled' || hasOpenCheckout) && <button type="button" className="btn-secondary"
-      disabled={pending || checkoutBusy} onClick={() => checkout(null, true)}>Închide sesiunea Checkout</button>}
-    {checkoutBusy && <InlineAlert tone="info">Se procesează cererea Checkout…</InlineAlert>}
-    {canSimulate && pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
-    <div className="card">
-      <div className="card-header"><h3>Plan curent</h3><span className={current ? 'badge badge-active' : 'badge badge-expired'}>{current ? 'Activ' : 'Inactiv'}</span></div>
-      {current ? <>
-        <h3>{current.tip.denumire}</h3>
-        <p>Început: {formatMembershipTime(current.dataActivare)}</p>
-        <p>Expirare exclusivă: {formatMembershipTime(current.dataExpirare)}</p>
-        <p>Acces rămas: {Math.max(0, Math.ceil((Date.parse(current.dataExpirare) - Date.parse(eligibility.evaluatedAt)) / 86400000))} zile (aproximativ).</p>
-        <Benefits codes={current.tip.entitlements} />
-        <HistoricalTerms membership={current} stripeEnabled={stripeEnabled} />
-        {canSimulate && <>
-          {hasSuccessor && <InlineAlert tone="info"><span id="scheduled-renewal">
-            Ai deja o reînnoire programată pentru perioada curentă. Poți modifica abonamentul după ce începe perioada următoare.
-          </span></InlineAlert>}
-          <div className="membership-actions">
-            <button type="button" className="btn-secondary" disabled={actionsDisabled} aria-describedby={actionDescription}
-              onClick={() => simulate('renew', { membershipId: current.id })}>Simulează reînnoirea</button>
-            <button type="button" className="btn-secondary" disabled={actionsDisabled} aria-describedby={actionDescription}
-              onClick={() => simulate('end', { membershipId: current.id })}>Simulează încheierea</button>
+  const remainingDays = Math.max(0, Math.ceil((Date.parse(current?.dataExpirare) - Date.parse(eligibility.evaluatedAt)) / 86400000))
+  const availableOffers = offers.filter(offer => offer.disponibil)
+  const selectionDisabled = Boolean(paymentLocked || pending || checkoutBusy)
+
+  return <div className="member-page">
+    <MemberHeader icon={Ticket} title="Abonamentul meu" description="Consultă perioada de acces, beneficiile și ofertele disponibile." />
+    {error ? <ErrorState error={error} onRetry={reload} /> : loading ? <LoadingState>Se încarcă abonamentele...</LoadingState> : <>
+      <div className="member-checkout-notices">
+      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+      {verifyingPayment && <InlineAlert tone="info">{verification.delayed
+        ? 'Verificarea plății durează mai mult. Poți verifica din nou starea fără să începi o altă plată.'
+        : 'Plata trebuie verificată înainte de activarea abonamentului.'}</InlineAlert>}
+      {verification.delayed && verification.state !== 'FULFILLED' && <button type="button" className="btn-secondary member-action"
+        onClick={() => setCheckoutRevision(previous => previous + 1)}>Verifică din nou starea plății</button>}
+      {verification.state === 'FULFILLED' && <InlineAlert tone="success">Plata a fost verificată. Perioada achiziționată este în detaliile abonamentului.</InlineAlert>}
+      {returned && verification.state === 'NONE' && <InlineAlert tone="info">Nu există o plată în curs de verificare.</InlineAlert>}
+      {checkoutReturn === 'canceled' && !verifyingPayment && verification.state !== 'FULFILLED' &&
+        <InlineAlert tone="info">Ai revenit din Checkout. Poți relua plata sau închide sesiunea Stripe.</InlineAlert>}
+      {!verifyingPayment && verification.state !== 'FULFILLED' && (checkoutReturn === 'canceled' || hasOpenCheckout) && <button type="button" className="btn-secondary member-action"
+        disabled={pending || checkoutBusy} onClick={() => checkout(null, true)}>Închide sesiunea Checkout</button>}
+      {checkoutBusy && <InlineAlert tone="info">Se procesează cererea Checkout…</InlineAlert>}
+      {canSimulate && pending && <InlineAlert tone="info">Se procesează simularea…</InlineAlert>}
+      </div>
+      <section className="member-panel member-current" aria-labelledby="membership-current">
+        <div className="member-section-heading"><h3 id="membership-current">Plan curent</h3><span className={current ? 'badge badge-active' : 'badge badge-basic'}>{current ? 'Activ' : 'Inactiv'}</span></div>
+        {current ? <div className="member-period">
+          <h4>{current.tip.denumire}</h4>
+          <div className="member-period-dates">
+            <p>Început: <time dateTime={current.dataActivare}>{formatMembershipTime(current.dataActivare)}</time></p>
+            <p>Expirare exclusivă: <time dateTime={current.dataExpirare}>{formatMembershipTime(current.dataExpirare)}</time></p>
           </div>
-        </>}
-      </> : <EmptyState>{eligibility.reason === 'MEMBERSHIP_EXPIRED' ? 'Abonamentul a expirat. Beneficiile restricționate nu mai sunt disponibile.'
-        : eligibility.reason === 'MEMBERSHIP_NOT_STARTED' ? 'Abonamentul este programat pentru o perioadă viitoare.'
-        : 'Nu ai un abonament activ.'}</EmptyState>}
-      {subscription?.endedAt ? <p>Abonamentul Stripe s-a încheiat la {formatMembershipTime(subscription.endedAt)}.</p>
-        : subscription?.scheduledAt && <p>Anulare programată pentru {formatMembershipTime(subscription.scheduledAt)}.
-          Accesul rămâne disponibil până la expirarea perioadei plătite.</p>}
-      {subscription?.canCancel && <button type="button" className="btn-secondary"
-        disabled={cancellationBusy} onClick={cancelSubscription}>
-        {cancellationBusy ? 'Se confirmă anularea…' : 'Anulează reînnoirea automată'}
-      </button>}
-    </div>
-    <div className="card">
-      <div className="card-header"><h3>Oferte disponibile</h3></div>
-      {hasPaidOffers && !blocksCheckout && verification.state === 'FULFILLED' && <InlineAlert tone="info">
-        Poți cumpăra un nou abonament după ce Stripe confirmă încheierea abonamentului și expiră accesul plătit.
-      </InlineAlert>}
-      {!stripeEnabled && <InlineAlert tone="info">{localSimulation
-        ? 'Mod demonstrativ local: activarea, schimbarea și reînnoirea sunt simulate, fără plăți sau facturare automată.'
-        : !hasPaidOffers && 'Achiziția cu plată nu este încă disponibilă. Activarea gratuită este dezactivată.'}</InlineAlert>}
-      {hasPaidOffers && blocksCheckout && <InlineAlert tone="info">Poți selecta o ofertă cu plată după încheierea perioadelor de abonament active sau programate.</InlineAlert>}
-      {offers.filter(offer => offer.disponibil).length === 0 ? <EmptyState>Nu există oferte disponibile momentan.</EmptyState>
-        : <div className="plans-grid">{offers.filter(offer => offer.disponibil).map(offer => <div className="plan-card" key={offer.id}>
-          <h3>{offer.denumire}</h3><div className="plan-price">{formatMoney(offer.pretBani, offer.moneda)}</div>
-          <p>{offer.durataZile} zile</p><p>{offer.beneficii}</p><Benefits codes={offer.entitlements} />
-          {offer.checkoutAvailable && <>
-            <p>{formatMoney(offer.pretBani, offer.moneda)} la fiecare {offer.durataZile} de zile. Abonamentul se reînnoiește automat.</p>
-            <label><input type="radio" name="checkout-offer" checked={selectedOffer?.id === offer.id}
-              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onChange={() => setSelection({ id: offer.id, terms: purchaseTerms(offer) })} /> Selectează {offer.denumire}</label>
-            {selectedOffer?.id === offer.id && <button type="button" className="btn-primary"
-              disabled={Boolean(paymentLocked || pending || checkoutBusy)} onClick={() => checkout(offer)}>Plătește acum</button>}
+          {Number.isFinite(remainingDays) && <p className="member-access">Acces rămas: {remainingDays} zile (aproximativ).</p>}
+          <Benefits codes={current.tip.entitlements} />
+          <HistoricalTerms membership={current} stripeEnabled={stripeEnabled} />
+          {canSimulate && <>
+            {hasSuccessor && <InlineAlert tone="info"><span id="scheduled-renewal">
+              Ai deja o reînnoire programată pentru perioada curentă. Poți modifica abonamentul după ce începe perioada următoare.
+            </span></InlineAlert>}
+            <div className="membership-actions">
+              <button type="button" className="btn-secondary member-action" disabled={actionsDisabled} aria-describedby={actionDescription}
+                onClick={() => simulate('renew', { membershipId: current.id })}>Simulează reînnoirea</button>
+              <button type="button" className="btn-secondary member-action" disabled={actionsDisabled} aria-describedby={actionDescription}
+                onClick={() => simulate('end', { membershipId: current.id })}>Simulează încheierea</button>
+            </div>
           </>}
-          {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>
-            : canSimulate && <button type="button" className="btn-primary" disabled={actionsDisabled} aria-describedby={actionDescription}
-              onClick={() => simulate(current ? 'replace' : 'acquire', current ? { membershipId: current.id, tipId: offer.id } : { tipId: offer.id })}>
-              {current ? 'Simulează schimbarea' : 'Simulează activarea'}
-            </button>}
-        </div>)}</div>}
-    </div>
-    <div className="card">
-      <div className="card-header"><h3>Istoric abonamente</h3></div>
-      {history.length === 0 ? <EmptyState>Nu există abonamente în istoric.</EmptyState> : <div className="table-scroll"><table className="table">
-        <thead><tr><th>Plan</th><th>Stare</th><th>Perioadă (UTC)</th><th>Condiții</th></tr></thead>
-        <tbody>{history.map(item => <tr key={item.id}><td>{item.tip.denumire}<Benefits codes={item.tip.entitlements} /></td>
-          <td>{validityLabels[item.validitate]}</td><td>{formatMembershipTime(item.dataActivare)} — {formatMembershipTime(item.dataExpirare)}
-            {item.incheiatLa && <p>{item.sursa === 'LEGACY' ? 'Încheiat cel târziu: ' : 'Încheiat efectiv: '}{formatMembershipTime(item.incheiatLa)}</p>}</td>
-          <td><HistoricalTerms membership={item} stripeEnabled={stripeEnabled} /></td></tr>)}</tbody>
-      </table></div>}
-    </div>
-  </>
+        </div> : <div className="member-empty"><EmptyState>{eligibility.reason === 'MEMBERSHIP_EXPIRED' ? 'Abonamentul a expirat. Beneficiile restricționate nu mai sunt disponibile.'
+          : eligibility.reason === 'MEMBERSHIP_NOT_STARTED' ? 'Abonamentul este programat pentru o perioadă viitoare.'
+          : 'Nu ai un abonament activ.'}</EmptyState></div>}
+        {(subscription?.endedAt || subscription?.scheduledAt || subscription?.canCancel) && <div className="member-renewal">
+          <h4><CalendarClock size={18} aria-hidden="true" /> Reînnoire automată</h4>
+          {subscription.endedAt ? <p>Abonamentul Stripe s-a încheiat la {formatMembershipTime(subscription.endedAt)}.</p>
+            : subscription.scheduledAt && <p>Anulare programată pentru {formatMembershipTime(subscription.scheduledAt)}.
+              Accesul rămâne disponibil până la expirarea perioadei plătite.</p>}
+          {subscription.canCancel && <button type="button" className="btn-secondary member-action"
+            disabled={cancellationBusy} onClick={cancelSubscription}>
+            {cancellationBusy ? 'Se confirmă anularea…' : 'Anulează reînnoirea automată'}
+          </button>}
+        </div>}
+      </section>
+      <section className="member-section" aria-labelledby="membership-offers">
+        <h3 id="membership-offers">Oferte disponibile</h3>
+        {hasPaidOffers && !blocksCheckout && verification.state === 'FULFILLED' && <InlineAlert tone="info">
+          Poți cumpăra un nou abonament după ce Stripe confirmă încheierea abonamentului și expiră accesul plătit.
+        </InlineAlert>}
+        {!stripeEnabled && <InlineAlert tone="info">{localSimulation
+          ? 'Mod demonstrativ local: activarea, schimbarea și reînnoirea sunt simulate, fără plăți sau facturare automată.'
+          : !hasPaidOffers && 'Achiziția cu plată nu este încă disponibilă. Activarea gratuită este dezactivată.'}</InlineAlert>}
+        {hasPaidOffers && blocksCheckout && <InlineAlert tone="info">Poți selecta o ofertă cu plată după încheierea perioadelor de abonament active sau programate.</InlineAlert>}
+        {availableOffers.length === 0 ? <div className="member-panel member-empty"><EmptyState>Nu există oferte disponibile momentan.</EmptyState></div>
+          : <div className="member-card-grid member-offers" role="group" aria-labelledby="membership-offers">{availableOffers.map(offer => <article
+            className="plan-card member-panel member-offer" data-selected={selectedOffer?.id === offer.id} key={offer.id}>
+            <IconTile icon={Ticket} />
+            <div><h4>{offer.denumire}</h4><div className="plan-price">{formatMoney(offer.pretBani, offer.moneda)}</div></div>
+            <div className="member-offer-details">
+              <p>{offer.durataZile} zile</p>
+              {offer.beneficii && <p>{offer.beneficii}</p>}
+              <Benefits codes={offer.entitlements} />
+              {offer.checkoutAvailable && <p id={'offer-terms-' + offer.id}>{formatMoney(offer.pretBani, offer.moneda)} la fiecare {offer.durataZile} de zile. Abonamentul se reînnoiește automat.</p>}
+            </div>
+            {offer.checkoutAvailable && <>
+              <label className="member-offer-selector"><input type="radio" name="checkout-offer" checked={selectedOffer?.id === offer.id}
+                aria-describedby={'offer-terms-' + offer.id} disabled={selectionDisabled}
+                onChange={() => setSelection({ id: offer.id, terms: purchaseTerms(offer) })} /> Selectează {offer.denumire}</label>
+              {selectedOffer?.id === offer.id && <button type="button" className="btn-primary member-action"
+                disabled={selectionDisabled} onClick={() => checkout(offer)}><CreditCard size={17} aria-hidden="true" /> Plătește acum</button>}
+            </>}
+            {current?.tip.id === offer.id ? <span className="badge badge-active">Plan curent</span>
+              : canSimulate && <button type="button" className="btn-primary member-action" disabled={actionsDisabled} aria-describedby={actionDescription}
+                onClick={() => simulate(current ? 'replace' : 'acquire', current ? { membershipId: current.id, tipId: offer.id } : { tipId: offer.id })}>
+                {current ? 'Simulează schimbarea' : 'Simulează activarea'}
+              </button>}
+          </article>)}</div>}
+      </section>
+      <section className="member-section" aria-labelledby="membership-history">
+        <h3 id="membership-history">Istoric abonamente</h3>
+        {history.length === 0 ? <div className="member-panel member-empty"><EmptyState>Nu există abonamente în istoric.</EmptyState></div>
+          : <div className="member-history">{history.map(item => <article className="member-panel member-period" key={item.id}
+            aria-labelledby={'period-name-' + item.id + ' period-state-' + item.id}>
+            <div className="member-history-heading">
+              <strong id={'period-name-' + item.id}>{item.tip.denumire}</strong>
+              <span id={'period-state-' + item.id} className={'badge ' + (item.validitate === 'ACTIVE' ? 'badge-active' : item.validitate === 'FUTURE' ? 'badge-pending' : 'badge-basic')}>
+                {validityLabels[item.validitate]}
+              </span>
+            </div>
+            <p className="member-history-dates">{formatMembershipTime(item.dataActivare)} — {formatMembershipTime(item.dataExpirare)}</p>
+            {item.incheiatLa && <p className="member-history-dates">{item.sursa === 'LEGACY' ? 'Încheiat cel târziu: ' : 'Încheiat efectiv: '}{formatMembershipTime(item.incheiatLa)}</p>}
+            <Benefits codes={item.tip.entitlements} />
+            <HistoricalTerms membership={item} stripeEnabled={stripeEnabled} />
+          </article>)}</div>}
+      </section>
+    </>}
+  </div>
 }

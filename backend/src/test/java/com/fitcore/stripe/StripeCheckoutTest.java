@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitcore.membership.MembershipException;
+import com.fitcore.web.BillingRoutes;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -21,9 +22,9 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.DirtiesContext;
@@ -31,8 +32,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = "fitcore.stripe.enabled=false")
 @AutoConfigureMockMvc
@@ -50,10 +53,11 @@ class StripeCheckoutTest {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final Path DATABASE = temporaryDatabase();
 
-    @MockBean StripeOfferClient stripe;
+    @MockitoBean StripeOfferClient stripe;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @Autowired TransactionTemplate transactions;
 
     private static Path temporaryDatabase() {
         try { return Files.createTempDirectory("fitcore-checkout-").resolve("fitcore-demo.db"); }
@@ -94,7 +98,7 @@ class StripeCheckoutTest {
         String live = event("checkout.session.completed", "unused", "evt_Live", true);
         webhook(live, sign(live)).andExpect(status().isBadRequest());
         mvc.perform(get(CHECKOUT + "/status")).andExpect(status().isUnauthorized());
-        mvc.perform(post(StripeWebhookController.PATH + "/other")).andExpect(status().isForbidden());
+        mvc.perform(post(BillingRoutes.STRIPE_WEBHOOK + "/other")).andExpect(status().isForbidden());
         verify(stripe, never()).initialPayment(anyString(), anyString(), anyString(), any());
     }
 
@@ -159,6 +163,54 @@ class StripeCheckoutTest {
         mvc.perform(get(CHECKOUT + "/status").session(member)).andExpect(jsonPath("$.state").value("FULFILLED"));
         mvc.perform(get(CHECKOUT + "/status").session(login("member.active@example.test")))
                 .andExpect(jsonPath("$.state").value("NONE"));
+    }
+
+    @Test
+    void initialFulfillmentNotifiesOnlyTheOwnerAfterCommitAndNeverOnRollbackOrReplay() throws Exception {
+        var member = login("member.none@example.test");
+        start(member, 1).andExpect(status().isOk());
+        String attempt = attemptId();
+        when(stripe.initialPayment(eq(SESSION), eq(attempt), eq(PRICE), any())).thenReturn(paid(System.currentTimeMillis() - 3000));
+        String body = event("checkout.session.completed", attempt, "evt_InitialNotification", false);
+        String signature = sign(body);
+        var owner = membershipStream(member);
+        var other = membershipStream(login("member.active@example.test"));
+        var admin = membershipStream(login("admin@example.test"));
+        try {
+            transactions.executeWithoutResult(transaction -> {
+                assertDoesNotThrow(() -> webhook(body, signature).andExpect(status().isNoContent()));
+                assertEquals(1, countFulfillments());
+                assertEquals(0, membershipNotifications(owner), "The transaction is still open");
+                transaction.setRollbackOnly();
+            });
+            assertEquals(0, countFulfillments());
+            assertEquals(0, membershipNotifications(owner));
+
+            webhook(body, signature).andExpect(status().isNoContent());
+            assertEquals(1, countFulfillments());
+            assertEquals(1, membershipNotifications(owner));
+
+            webhook(body, signature).andExpect(status().isNoContent());
+            String repeat = event("checkout.session.completed", attempt, "evt_InitialReplay", false);
+            webhook(repeat, sign(repeat)).andExpect(status().isNoContent());
+            assertEquals(1, membershipNotifications(owner));
+            assertEquals(0, membershipNotifications(other));
+            assertEquals(0, membershipNotifications(admin));
+            assertEquals(1, countFulfillments());
+        } finally {
+            owner.getRequest().getAsyncContext().complete();
+            other.getRequest().getAsyncContext().complete();
+            admin.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    private MvcResult membershipStream(MockHttpSession session) throws Exception {
+        return mvc.perform(get("/api/abonamente/tipuri/events").session(session)).andExpect(request().asyncStarted()).andReturn();
+    }
+
+    private int membershipNotifications(MvcResult stream) {
+        return new String(stream.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8)
+                .split("event:membership-changed", -1).length - 1;
     }
 
     @Test
@@ -314,6 +366,7 @@ class StripeCheckoutTest {
             assertEquals(1, owner.getResponse().getContentAsString().split("event:membership-changed", -1).length - 1);
             assertFalse(other.getResponse().getContentAsString().contains("membership-changed"));
             assertFalse(admin.getResponse().getContentAsString().contains("membership-changed"));
+            assertEquals(1, admin.getResponse().getContentAsString().split("event:admin-changed", -1).length - 1);
         } finally {
             jdbc.update("UPDATE tipuri_abonament SET pret_bani=?,beneficii=? WHERE id=1", old.get("pret_bani"), old.get("beneficii"));
             jdbc.update("UPDATE stripe_offer_provisioning SET stripe_price_id=? WHERE offer_id=1", PRICE);
@@ -466,7 +519,7 @@ class StripeCheckoutTest {
         return "t=" + now + ",v1=" + HexFormat.of().formatHex(mac.doFinal((now + "." + body).getBytes(StandardCharsets.UTF_8)));
     }
     private ResultActions webhook(String body, String signature) throws Exception {
-        return mvc.perform(post(StripeWebhookController.PATH).contentType("application/json")
+        return mvc.perform(post(BillingRoutes.STRIPE_WEBHOOK).contentType("application/json")
                 .header("Stripe-Signature", signature).content(body.getBytes(StandardCharsets.UTF_8)));
     }
 

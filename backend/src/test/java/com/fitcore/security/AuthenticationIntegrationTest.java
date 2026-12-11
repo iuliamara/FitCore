@@ -17,8 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.availability.AvailabilityChangeEvent;
 import org.springframework.boot.availability.ReadinessState;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -153,7 +153,12 @@ class AuthenticationIntegrationTest {
     void loginUsesDatabaseIdentityForEveryRoleAndRotatesSession(String email) throws Exception {
         Token before = token(null);
         String previousId = before.session().getId();
-        var result = send(post("/api/auth/login"), before.session(), Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD), 200);
+        var login = post("/api/auth/login").with(request -> {
+            request.setRequestedSessionId(previousId);
+            request.setRequestedSessionIdFromCookie(true);
+            return request;
+        });
+        var result = send(login, before.session(), Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD), 200);
         JsonNode account = safe(result);
         assertEquals(id(email), account.get("id").asLong());
         assertEquals(jdbc.queryForObject("SELECT rol FROM users WHERE email=?", String.class, email), account.get("rol").asText());

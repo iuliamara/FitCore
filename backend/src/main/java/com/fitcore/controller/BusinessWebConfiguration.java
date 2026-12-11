@@ -1,6 +1,5 @@
-package com.fitcore.config;
+package com.fitcore.controller;
 
-import com.fitcore.controller.*;
 import com.fitcore.dto.business.BusinessRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

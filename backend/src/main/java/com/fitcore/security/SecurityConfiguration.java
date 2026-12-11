@@ -1,6 +1,6 @@
 package com.fitcore.security;
 
-import com.fitcore.stripe.StripeWebhookController;
+import com.fitcore.web.BillingRoutes;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -15,7 +15,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfException;
@@ -29,8 +29,7 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfiguration {
     @Bean AuthenticationManager authenticationManager(DatabaseUserDetailsService users, PasswordEncoder encoder) {
-        var provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(users);
+        var provider = new DaoAuthenticationProvider(users);
         provider.setPasswordEncoder(encoder);
         return new ProviderManager(provider);
     }
@@ -42,7 +41,7 @@ public class SecurityConfiguration {
     }
     @Bean SecurityFilterChain filterChain(HttpSecurity http, HttpSessionCsrfTokenRepository csrf,
             HttpSessionSecurityContextRepository contexts) throws Exception {
-        var stripeWebhook = new AntPathRequestMatcher(StripeWebhookController.PATH, "POST");
+        var stripeWebhook = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, BillingRoutes.STRIPE_WEBHOOK);
         http.csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers(stripeWebhook))
             .securityContext(c -> c.securityContextRepository(contexts).requireExplicitSave(true))
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -60,7 +59,9 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/health/ready").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/admin/users", "/api/admin/dashboard").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/tipuri/events").hasAnyRole("ADMIN", "CLIENT")
+                .requestMatchers(HttpMethod.GET, "/api/events").hasAnyRole("ADMIN", "CLIENT", "ANTRENOR")
                 .requestMatchers(HttpMethod.PUT, "/api/auth/update-profile").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/tipuri", "/api/clase", "/api/utilizatori/antrenori").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/abonamente/client/*/activ", "/api/abonamente/client/*/istoric",

@@ -46,6 +46,8 @@ export function mockApi(initialAccount = null) {
     if (/^\/abonamente\/client\/\d+\/istoric$/.test(path)) return reply(config, [])
     if (/^\/abonamente\/client\/\d+\/eligibilitate$/.test(path)) return reply(config, { valid: false, membershipId: null, entitlements: [], reason: 'MEMBERSHIP_REQUIRED', evaluatedAt: '2031-04-05T12:00:00Z', localSimulationEnabled: true })
     if (/^\/trainer\/\d+\/dashboard-stats$/.test(path)) return reply(config, { activeClients: 0, pendingRequests: 0, classesCreated: 0, upcomingClasses: 0, totalPlans: 0 })
+    if (path === '/admin/dashboard') return reply(config, { totalUsers: 0, activeMembers: 0, monthlyRevenueBani: 0,
+      subscriptionsPurchasedThisMonth: 0, upcomingClasses: 0, totalTrainers: 0, month: '2031-04', timeZone: 'Europe/Chisinau', currency: 'RON', sandbox: true })
     if (/^\/plans\/client\/\d+\/active$/.test(path)) return reply(config, { message: 'No plan' })
     if (/^\/colaborari\/activ\/\d+$/.test(path)) return reply(config, null)
     if (method === 'GET') return reply(config, [])

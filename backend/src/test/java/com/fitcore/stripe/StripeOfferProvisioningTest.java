@@ -15,9 +15,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.mock.web.MockHttpSession;
@@ -42,7 +42,7 @@ class StripeOfferProvisioningTest {
              "durataZile":30,"entitlements":["GYM_ACCESS","GROUP_CLASS_BOOKING"]}
             """;
 
-    @MockBean StripeOfferClient stripe;
+    @MockitoBean StripeOfferClient stripe;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
@@ -98,6 +98,17 @@ class StripeOfferProvisioningTest {
             adminStream.getRequest().getAsyncContext().complete();
             memberStream.getRequest().getAsyncContext().complete();
         }
+    }
+
+    @Test
+    void missingOffersKeepTheNotFoundContract() throws Exception {
+        var admin = login("admin@example.test");
+        long missing = 999999;
+        provisionExisting(admin, missing).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+        editOffer(admin, missing, UUID.randomUUID().toString(), TERMS).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+        verify(stripe, never()).provision(any(), anyString());
     }
 
     @Test

@@ -5,18 +5,24 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.fitcore.dto.business.ClassRequest;
 import com.fitcore.dto.business.ClassResponse;
 import com.fitcore.model.ClasaGroup;
 import com.fitcore.repository.ClasaGroupRepository;
+import com.fitcore.repository.RezervareRepository;
 import com.fitcore.security.BusinessRequests;
 import com.fitcore.security.ResourceAccess;
+import com.fitcore.membership.MembershipCatalogueEvents.ClassesChanged;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 public class ClasaGroupService {
     @Autowired private ClasaGroupRepository clasaGroupRepository;
+    @Autowired private RezervareRepository rezervareRepository;
     @Autowired private ResourceAccess access;
     @Autowired private BusinessRequests requests;
+    @Autowired private ApplicationEventPublisher events;
 
     public List<ClassResponse> getAllClases() {
         access.currentId();
@@ -46,6 +52,7 @@ public class ClasaGroupService {
         access.requireOwn("ANTRENOR", trainerId);
         return clasaGroupRepository.findByTrainerIdAndDate(trainerId, date);
     }
+    @Transactional
     public ClassResponse createClasa(ClassRequest request) {
         Long trainerId = access.requireRole("ANTRENOR");
         requests.validate(request);
@@ -54,29 +61,36 @@ public class ClasaGroupService {
         clasa.setCapacitateMaxima(request.getCapacitateMaxima());
         clasa.setLocuriDisponibile(clasa.getCapacitateMaxima());
         clasa.setTrainerId(trainerId);
-        return ClassResponse.from(clasaGroupRepository.save(clasa));
+        var response = ClassResponse.from(clasaGroupRepository.save(clasa));
+        events.publishEvent(new ClassesChanged());
+        return response;
     }
+    @Transactional
     public ClassResponse updateClasa(Long id, ClassRequest details) {
         var clasa = ownedClass(id);
         requests.validate(details);
         clasa.setTip(details.getTip());
         clasa.setDataOra(details.getDataOra());
-        clasa.setCapacitateMaxima(details.getCapacitateMaxima());
-        // Ownership stays unchanged. Preserve the existing capacity algorithm.
-        if (clasa.getLocuriDisponibile() == null) {
-            clasa.setLocuriDisponibile(details.getCapacitateMaxima());
-        } else if (!clasa.getCapacitateMaxima().equals(details.getCapacitateMaxima())) {
-            int booked = clasa.getCapacitateMaxima() - clasa.getLocuriDisponibile();
-            clasa.setLocuriDisponibile(Math.max(0, details.getCapacitateMaxima() - booked));
+        if (!clasa.getCapacitateMaxima().equals(details.getCapacitateMaxima())) {
+            int occupied = Math.max(clasa.getCapacitateMaxima() - clasa.getLocuriDisponibile(),
+                    rezervareRepository.countByClasaId(id));
+            if (details.getCapacitateMaxima() < occupied) throw new BusinessRuleException("RESOURCE_CONFLICT", 409);
+            clasa.setCapacitateMaxima(details.getCapacitateMaxima());
+            clasa.setLocuriDisponibile(details.getCapacitateMaxima() - occupied);
         }
-        return ClassResponse.from(clasaGroupRepository.save(clasa));
+        var response = ClassResponse.from(clasaGroupRepository.save(clasa));
+        events.publishEvent(new ClassesChanged());
+        return response;
     }
+    @Transactional
     public void deleteClasa(Long id) {
         var clasa = ownedClass(id);
         clasaGroupRepository.delete(clasa);
+        events.publishEvent(new ClassesChanged());
     }
     private ClasaGroup ownedClass(Long id) {
         access.requireRole("ANTRENOR");
+        clasaGroupRepository.lockForMutation(id);
         var clasa = clasaGroupRepository.findById(id).orElseThrow(ResourceAccess::denied);
         access.requireOwn("ANTRENOR", clasa.getTrainerId());
         return clasa;

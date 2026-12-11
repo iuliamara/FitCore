@@ -1,6 +1,7 @@
 package com.fitcore.database;
 
 import static com.fitcore.database.DatabaseTestSupport.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fitcore.config.DatabaseLocation;
@@ -17,6 +18,7 @@ import java.util.Map;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
+import org.hibernate.tool.schema.spi.SchemaManagementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
@@ -32,8 +34,8 @@ class DatabaseInfrastructureTest {
     void freshDatabaseMigratesValidatesAndInitializesEveryRepository() throws Exception {
         try (var context = open(temporary, "test", Map.of())) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            assertEquals(9, context.getBean(Flyway.class).info().applied().length);
-            assertEquals("9", context.getBean(Flyway.class).info().current().getVersion().getVersion());
+            assertEquals(10, context.getBean(Flyway.class).info().applied().length);
+            assertEquals("10", context.getBean(Flyway.class).info().current().getVersion().getVersion());
             assertEquals("test", jdbc.queryForObject("SELECT environment FROM fitcore_database_metadata WHERE id=1", String.class));
             assertEquals(0, count(jdbc, "users"));
             assertEquals(10, context.getBeansOfType(Repository.class).size());
@@ -102,7 +104,7 @@ class DatabaseInfrastructureTest {
             assertTrue(context.getBean(TipAbonamentRepository.class).findAll().get(0).getEsteActiv());
             assertEquals("price_Fixture", context.getBean(JdbcTemplate.class).queryForObject(
                     "SELECT stripe_price_id FROM stripe_offer_provisioning WHERE operation_id='fixture-operation'", String.class));
-            assertEquals(9, context.getBean(Flyway.class).info().applied().length);
+            assertEquals(10, context.getBean(Flyway.class).info().applied().length);
             assertEquals(0, count(context.getBean(JdbcTemplate.class), "demo_seed_history"));
         }
     }
@@ -143,8 +145,9 @@ class DatabaseInfrastructureTest {
             context.getBean(JdbcTemplate.class).execute("ALTER TABLE exercitiu RENAME COLUMN serii TO wrong_serii");
         }
         RuntimeException failure = assertThrows(RuntimeException.class, () -> open(temporary, "test", Map.of()));
-        assertTrue(causes(failure).contains("serii"));
-        assertTrue(causes(failure).contains("Schema-validation"));
+        assertThat(failure).rootCause()
+                .isInstanceOf(SchemaManagementException.class)
+                .hasMessageContaining("missing column [serii] in table [exercitiu]");
     }
 
     @Test

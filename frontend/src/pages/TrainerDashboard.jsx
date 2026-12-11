@@ -1,14 +1,17 @@
-import { Link } from 'react-router'
-import { LoadingState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
-import { useCallback } from 'react'
+import { CalendarCheck, CalendarDays, LayoutDashboard, UserRoundPlus, UsersRound } from 'lucide-react'
+import { LoadingState, EmptyState, InlineAlert, ErrorState } from '../components/feedback/Feedback'
+import { ClientRequests, OperationsHeader, OperationsLink, OperationsMetrics, OperationsSection } from '../components/operations/OperationsUI'
+import { useCallback, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
 import { useFeedback } from '../hooks/useFeedback'
 import api, { businessErrorMessage } from '../../api'
 
 function TrainerDashboard() {
   const { account } = useAuth()
   const { feedback, showError, showSuccess, clearFeedback } = useFeedback()
+  const [pendingId, setPendingId] = useState(null)
 
   const load = useCallback(async signal => {
     const [stats, pending, upcoming] = await Promise.all([
@@ -18,123 +21,52 @@ function TrainerDashboard() {
     ])
     return { stats: stats.data, pendingRequests: pending.data, upcomingClasses: upcoming.data }
   }, [account.id])
-  const { data, loading, error: loadError, reload } = useAsyncResource(load, { stats: {}, pendingRequests: [], upcomingClasses: [] })
+  const { data, loading, error: loadError, reload, refresh } = useAsyncResource(load, { stats: {}, pendingRequests: [], upcomingClasses: [] })
+  useResourceEvents(refresh, 'classes-changed coaching-changed')
   const { stats, pendingRequests, upcomingClasses } = data
   const handleAccept = async id => {
+    setPendingId(id)
     clearFeedback()
     try { await api.put('/colaborari/'+id+'/accept'); await reload(); showSuccess('Cererea a fost acceptată.') }
     catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi acceptată.')) }
+    finally { setPendingId(null) }
   }
   const handleReject = async id => {
+    setPendingId(id)
     clearFeedback()
     try { await api.put('/colaborari/'+id+'/reject'); await reload(); showSuccess('Cererea a fost respinsă.') }
     catch (error) { showError(businessErrorMessage(error, 'Cererea nu a putut fi respinsă.')) }
+    finally { setPendingId(null) }
   }
-  if (loadError) return <ErrorState error={loadError} onRetry={reload} />
-  if (loading) return <LoadingState />
+  const metrics = [
+    { icon: UsersRound, label: 'Clienți activi', value: stats.activeClients },
+    { icon: UserRoundPlus, label: 'Solicitări noi', value: stats.pendingRequests },
+    { icon: CalendarDays, label: 'Clase create', value: stats.classesCreated },
+    { icon: CalendarCheck, label: 'Clase viitoare', value: stats.upcomingClasses },
+  ]
 
-  return (
-    <>
-      <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
-        <div className="page-header">
-          <h2>Bun venit, {account.nume}!</h2>
-          <p className="subtitle">Rezumatul activității tale ca antrenor.</p>
-        </div>
-
-        <div className="cards-grid">
-          <div className="metric-card">
-            <div className="metric-label">Clienți activi</div>
-            <div className="metric-value">{stats.activeClients}</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Solicitări noi</div>
-            <div className="metric-value">{stats.pendingRequests}</div>
-            <div className="metric-sub green">necesită răspuns</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Clase create</div>
-            <div className="metric-value">{stats.classesCreated}</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Clase viitoare</div>
-            <div className="metric-value">{stats.upcomingClasses}</div>
-          </div>
-        </div>
-
-        {/* Solicitari noi */}
-        <div className="card">
-          <div className="card-header">
-            <h3>Solicitări noi</h3>
-            <Link className="btn-secondary" to="/trainer/clients">
-              Vezi toți clienții
-            </Link>
-          </div>
-          {pendingRequests.length === 0 ? (
-            <p>Nu există solicitări noi.</p>
-          ) : (
-            pendingRequests.map(client => (
-              <div className="trainer-row" key={client.id}>
-                <div className="trainer-avatar">
-                  {client.clientName.split(' ').map(n => n[0]).join('').toUpperCase()}
-                </div>
-                <div className="trainer-info">
-                  <div className="trainer-name">{client.clientName}</div>
-                  <div className="trainer-spec">Obiectiv: {client.clientGoal || 'Nespecificat'}</div>
-                </div>
-                <button
-                  className="btn-primary"
-                  style={{ padding: '6px 14px', fontSize: '13px', marginRight: '8px' }}
-                  onClick={() => handleAccept(client.id)}
-                >
-                  Acceptă
-                </button>
-                <button
-                  className="btn-danger-sm"
-                  onClick={() => handleReject(client.id)}
-                >
-                  Refuză
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Clase viitoare */}
-        <div className="card">
-          <div className="card-header">
-            <h3>Clase viitoare</h3>
-            <Link className="btn-secondary" to="/trainer/classes">
-              Vezi toate
-            </Link>
-          </div>
-          {upcomingClasses.length === 0 ? (
-            <p>Nu există clase viitoare.</p>
-          ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Clasă</th>
-                  <th>Dată</th>
-                  <th>Oră</th>
-                  <th>Locuri</th>
-                </tr>
-              </thead>
-              <tbody>
-                {upcomingClasses.map(clasa => (
-                  <tr key={clasa.id}>
-                    <td><strong>{clasa.tip}</strong></td>
-                    <td>{clasa.date}</td>
-                    <td>{clasa.ora}</td>
-                    <td>{clasa.locuri}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-      </>
-  );
+  return <div className="ops-page">
+    <OperationsHeader icon={LayoutDashboard} title={'Bun venit, ' + account.nume + '!'} description="Urmărește solicitările și clasele tale viitoare.">
+      <OperationsLink to="/trainer/plans">Planuri de antrenament</OperationsLink>
+    </OperationsHeader>
+    <InlineAlert tone={feedback?.tone}>{feedback?.text}</InlineAlert>
+    {loadError ? <ErrorState error={loadError} onRetry={reload} /> : loading ? <LoadingState /> : <>
+      <OperationsMetrics items={metrics} label="Indicatori antrenor" />
+      <div className="ops-columns">
+        <OperationsSection id="trainer-dashboard-requests" title="Solicitări noi"
+          action={<OperationsLink to="/trainer/clients">Vezi clienții</OperationsLink>}>
+          <ClientRequests requests={pendingRequests} onAccept={handleAccept} onReject={handleReject} pendingId={pendingId} />
+        </OperationsSection>
+        <OperationsSection id="trainer-dashboard-classes" title="Clase viitoare"
+          action={<OperationsLink to="/trainer/classes">Vezi clasele</OperationsLink>}>
+          {upcomingClasses.length ? <ul className="ops-list">{upcomingClasses.map(group => <li className="ops-row" key={group.id}>
+            <div><strong>{group.tip}</strong><p className="ops-muted">{group.date} · {group.ora}</p></div>
+            <span className="badge badge-full">Locuri ocupate: {group.locuri}</span>
+          </li>)}</ul> : <EmptyState>Nu există clase viitoare.</EmptyState>}
+        </OperationsSection>
+      </div>
+    </>}
+  </div>
 }
 
 export default TrainerDashboard

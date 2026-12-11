@@ -1,118 +1,45 @@
-import { Link } from 'react-router'
-function AdminDashboard() {
-  return (
-    <>
-        <div className="page-header">
-          <h2>Panou administrativ</h2>
-          <p className="subtitle">Rezumatul general al sălii.</p>
-        </div>
+import { CalendarDays, CreditCard, LayoutDashboard, UserRoundCheck, UsersRound, Wallet } from 'lucide-react'
+import { useCallback } from 'react'
+import { OperationsHeader, OperationsLink, OperationsMetrics, OperationsSection } from '../components/operations/OperationsUI'
+import { LoadingState, ErrorState } from '../components/feedback/Feedback'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useResourceEvents } from '../hooks/useResourceEvents'
+import { formatMoney } from '../utils/membership'
+import api from '../../api'
 
-        <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-          <div className="metric-card">
-            <div className="metric-label">Clienți activi</div>
-            <div className="metric-value">142</div>
-            <div className="metric-sub green">+8 luna aceasta</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Abonamente vândute</div>
-            <div className="metric-value">38</div>
-            <div className="metric-sub green">luna curentă</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Venit lunar</div>
-            <div className="metric-value">7.240 RON</div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Clase programate</div>
-            <div className="metric-value">24</div>
-            <div className="metric-sub green">săptămâna aceasta</div>
-          </div>
-        </div>
+export default function AdminDashboard() {
+  const load = useCallback(async signal => (await api.get('/admin/dashboard', { signal })).data, [])
+  const { data, loading, error, reload, refresh } = useAsyncResource(load, null)
+  useResourceEvents(refresh, 'admin-changed classes-changed')
+  const metrics = data ? [
+    { icon: UsersRound, label: 'Utilizatori înregistrați', value: data.totalUsers },
+    { icon: UserRoundCheck, label: 'Membri cu abonament activ', value: data.activeMembers },
+    { icon: Wallet, label: 'Venit lunar · Stripe Sandbox', value: formatMoney(data.monthlyRevenueBani, data.currency) },
+    { icon: CreditCard, label: 'Abonamente plătite luna aceasta', value: data.subscriptionsPurchasedThisMonth },
+    { icon: CalendarDays, label: 'Clase viitoare', value: data.upcomingClasses },
+    { icon: UsersRound, label: 'Antrenori înregistrați', value: data.totalTrainers },
+  ] : []
+  const month = data && new Intl.DateTimeFormat('ro-RO', { month: 'long', year: 'numeric' })
+    .format(new Date(data.month + '-01T12:00:00'))
 
-        {/* Vanzari pe tip abonament */}
-        <div className="card">
-          <div className="card-header">
-            <h3>Vânzări pe tip abonament — Martie 2026</h3>
-            <Link className="btn-secondary" to="/admin/reports">
-              Vezi raport complet
-            </Link>
-          </div>
-          {[
-            { label: 'VIP', value: 12, total: 38, color: '#7F77DD' },
-            { label: 'Full', value: 18, total: 38, color: '#1D9E75' },
-            { label: 'Basic', value: 8, total: 38, color: '#888780' },
-          ].map(bar => (
-            <div className="bar-row" key={bar.label}>
-              <div className="bar-label">{bar.label}</div>
-              <div className="bar-bg">
-                <div
-                  className="bar-fill"
-                  style={{
-                    width: `${Math.round(bar.value / bar.total * 100)}%`,
-                    background: bar.color
-                  }}
-                >
-                  <span className="bar-val">{bar.value}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Utilizatori recenti */}
-        <div className="card">
-          <div className="card-header">
-            <h3>Utilizatori înregistrați recent</h3>
-            <Link className="btn-secondary" to="/admin/users">
-              Vezi toți
-            </Link>
-          </div>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Nume</th>
-                <th>Email</th>
-                <th>Rol</th>
-                <th>Abonament</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { initials: 'AM', name: 'Alexandru M.', email: 'alex.m@email.com', role: 'Client', sub: 'VIP', active: true },
-                { initials: 'LT', name: 'Laura T.', email: 'laura.t@email.com', role: 'Client', sub: 'Full', active: true },
-                { initials: 'IC', name: 'Ionuț C.', email: 'ionut.c@email.com', role: 'Antrenor', sub: '—', active: true },
-                { initials: 'IR', name: 'Ioana R.', email: 'ioana.r@email.com', role: 'Client', sub: '—', active: false },
-              ].map(u => (
-                <tr key={u.name}>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div className="trainer-avatar" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                        {u.initials}
-                      </div>
-                      {u.name}
-                    </div>
-                  </td>
-                  <td style={{ fontSize: '13px', color: '#888' }}>{u.email}</td>
-                  <td style={{ fontSize: '13px' }}>{u.role}</td>
-                  <td>
-                    <span className={`badge ${u.sub === 'VIP' ? 'badge-vip' : u.sub === 'Full' ? 'badge-full' : 'badge-basic'}`}>
-                      {u.sub}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`badge ${u.active ? 'badge-active' : 'badge-expired'}`}>
-                      {u.active ? 'Activ' : 'Suspendat'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-      </>
-  )
+  return <div className="ops-page">
+    <OperationsHeader icon={LayoutDashboard} title="Panou administrativ" description="Indicatori operaționali calculați din datele înregistrate.">
+      <OperationsLink to="/admin/subscriptions">Gestionează ofertele</OperationsLink>
+    </OperationsHeader>
+    {error ? <ErrorState error={error} onRetry={reload} /> : loading ? <LoadingState /> : data && <>
+      <OperationsMetrics items={metrics} label="Indicatori administrativi" />
+      <div className="ops-columns">
+        <OperationsSection id="admin-dashboard-revenue" title="Venituri verificate · Stripe Sandbox">
+          <p className="ops-muted">{month} · {data.timeZone}</p>
+          <p>Plăți de test Stripe, fără încasări reale. Totalul include achizițiile și reînnoirile plătite în această lună, la valoarea istorică verificată.</p>
+          <p className="ops-muted">Abonamentele simulate și plățile neconfirmate sunt excluse.</p>
+          {data.subscriptionsPurchasedThisMonth === 0 && <p className="ops-muted">Nu există plăți Stripe verificate în această lună.</p>}
+        </OperationsSection>
+        <OperationsSection id="admin-dashboard-users" title="Conturi și abonamente"
+          action={<OperationsLink to="/admin/users">Vezi utilizatorii</OperationsLink>}>
+          <p className="ops-muted">Consultă membrii, antrenorii și administratorii, cu starea abonamentelor și numărul solicitărilor de antrenorat.</p>
+        </OperationsSection>
+      </div>
+    </>}
+  </div>
 }
-
-export default AdminDashboard

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
     @Autowired private ResourceAccess access;
+    @Autowired private org.springframework.context.ApplicationEventPublisher events;
     private final UserRepository users;
     private final ClientRepository clients;
     private final PasswordEncoder encoder;
@@ -27,7 +28,9 @@ public class AuthService {
         client.setRol("CLIENT"); client.setParola(encoder.encode(request.getPassword()));
         // Preserve the existing signup -> fitness profile onboarding.
         client.setGreutate(0d); client.setInaltime(0d); client.setObiectiv("tonifiere");
-        return AccountResponse.from(clients.saveAndFlush(client));
+        var response = AccountResponse.from(clients.saveAndFlush(client));
+        events.publishEvent(new com.fitcore.membership.MembershipCatalogueEvents.AdminChanged());
+        return response;
     }
     @Transactional(readOnly = true)
     public AccountResponse current(Long id) {
@@ -40,7 +43,9 @@ public class AuthService {
         Client client = clients.findById(id).orElseThrow();
         client.setNume(request.getNume().strip()); client.setGreutate(request.getGreutate());
         client.setInaltime(request.getInaltime()); client.setObiectiv(request.getObiectiv().strip());
-        return AccountResponse.from(clients.saveAndFlush(client));
+        var response = AccountResponse.from(clients.saveAndFlush(client));
+        events.publishEvent(new com.fitcore.membership.MembershipCatalogueEvents.AdminChanged());
+        return response;
     }
     public static final class DuplicateEmailException extends RuntimeException {}
 }

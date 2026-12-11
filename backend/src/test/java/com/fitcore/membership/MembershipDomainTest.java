@@ -22,9 +22,9 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.boot.test.context.*;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.context.annotation.*;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -61,7 +61,7 @@ class MembershipDomainTest {
     @Autowired MembershipEligibility eligibility;
     @Autowired TipAbonamentRepository offers;
     @Autowired ClientRepository clients;
-    @SpyBean AbonamentClientRepository memberships;
+    @MockitoSpyBean AbonamentClientRepository memberships;
     @Autowired EntityManager entities;
     @Autowired PlatformTransactionManager transactions;
     record User(long id,MockHttpSession session) {}

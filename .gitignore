@@ -32,22 +32,55 @@ out/
 *.sqlite3-*
 *.sqbpro
 
+# Database exports and backups. Keep Flyway migrations and SQL test fixtures tracked.
+backups/
+db-exports/
+backup*.sql
+dump*.sql
+export*.sql
+*-backup.sql
+*-dump.sql
+*-export.sql
+*_backup.sql
+*_dump.sql
+*_export.sql
+*.sql.*
+*.dump
+*.bak
+*.backup
+*.bkp
+*.db.*
+*.sqlite.*
+*.sqlite3.*
+
 # Environment files and credentials; sanitized examples may be shared
 .env
 .env.*
+.envrc
+.envrc.*
+*.env
+*.env.*
 !.env.example
 !.env.*.example
 *.pem
 *.key
+*.p8
 *.p12
 *.pfx
 *.jks
 *.keystore
-credentials*.json
+credential*.json
+secret*.json
 service-account*.json
+service_account*.json
+.netrc
+_netrc
+.pgpass
+.my.cnf
 .aws/
 .ssh/
 .secrets/
+secrets/
 
 # Logs and JVM diagnostics
 logs/
